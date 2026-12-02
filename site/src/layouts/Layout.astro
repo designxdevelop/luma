@@ -1,5 +1,10 @@
 ---
 const { title } = Astro.props;
+const path = Astro.url.pathname
+  .replace(/\/index\.html$/, "/")
+  .replace(/\.html$/, "")
+  .replace(/\/+$/, "") || "/";
+const canonical = new URL(path, Astro.site).href;
 ---
 <!doctype html>
 <html lang="en">
@@ -7,6 +12,7 @@ const { title } = Astro.props;
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>{title}</title>
+    <link rel="canonical" href={canonical} />
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
