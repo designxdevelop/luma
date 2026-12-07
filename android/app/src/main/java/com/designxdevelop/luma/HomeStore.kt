@@ -32,9 +32,21 @@ import com.designxdevelop.luma.core.jsonEquals
 import com.designxdevelop.luma.core.notingLook
 import com.designxdevelop.luma.core.num
 import com.designxdevelop.luma.core.str
+import com.designxdevelop.luma.core.GradientDirection
+import com.designxdevelop.luma.core.LanPacket
+import com.designxdevelop.luma.core.QuickAction
+import com.designxdevelop.luma.core.QuickSuggestion
+import com.designxdevelop.luma.core.SceneWaves
+import com.designxdevelop.luma.core.SpatialGradient
+import com.designxdevelop.luma.core.StreamUpdate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -58,6 +70,11 @@ class HomeStore(app: Application) : AndroidViewModel(app) {
     companion object {
         /** The running app's store, so a schedule alarm runs through it instead of a second copy of the home. */
         @Volatile var live: HomeStore? = null
+        /** When each discovery scan of a burst goes out, in milliseconds from the first. */
+        val DISCOVERY_BURSTS_MS = listOf(0L, 180L, 600L)
+        const val STREAM_INTERVAL_MS = 65L
+        /** ponytail: how long a light's status may trail a command. Raise it if a model's state snaps back after a tap. */
+        const val STATUS_SETTLE_MS = 1_500L
     }
 
     var home by mutableStateOf(SavedHome()); private set
@@ -92,8 +109,41 @@ class HomeStore(app: Application) : AndroidViewModel(app) {
     private var cloud: GoveeCloud? = null
     @Volatile private var lan: GoveeLan? = null
     private var multicastLock: WifiManager.MulticastLock? = null
-    private val scanMutex = Mutex()
+    private val lanLock = Any()
+    private var scanJob: Job? = null
+    private var scanStartedAt = 0L
+    /** One thread for unconfirmed LAN streaming, so frames to a light leave in the order they were made. */
+    @OptIn(ExperimentalCoroutinesApi::class) private val lanStream = Dispatchers.IO.limitedParallelism(1)
+    private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
+    private val launchedAt = System.currentTimeMillis()
     private var sceneJob: Job? = null
+
+    // ---- Speed: what the Performance card shows ----
+    /** Tap to confirmed (LAN) or acknowledged (cloud), for the last command. */
+    var lastCommandLatencyMs by mutableStateOf<Double?>(null); private set
+    var lanMedianRTTMs by mutableStateOf<Double?>(null); private set
+    var lanCommandCount by mutableStateOf(0); private set
+    var cloudCommandCount by mutableStateOf(0); private set
+    /** Commands that went to the cloud because the light didn't answer on Wi-Fi. */
+    var cloudFallbackCount by mutableStateOf(0); private set
+    var cloudConnected by mutableStateOf(false); private set
+    val cloudInFlight: Int get() = cloud?.inFlight ?: 0
+    val cloudQueued: Int get() = cloud?.queued ?: 0
+
+    // ---- Per-light command lanes (all touched on Main only) ----
+    /** Latest command per control, per light, waiting to be sent: dragging a slider leaves one value, not fifty. */
+    private val queues = HashMap<String, LinkedHashMap<String, CapabilityCommand>>()
+    private val workers = HashMap<String, Job>()
+    private val deviceLocks = HashMap<String, Mutex>()
+    private var queueSeq = 0L
+    /** When Luma last changed each light, so a status reply from just before the change can't undo it on screen. */
+    private val commandedAt = HashMap<String, Long>()
+    private val streamPending = HashMap<String, CapabilityCommand>()
+    private val streamJobs = HashMap<String, Job>()
+
+    val effects = LiveEffectsController(this)
+    val circadian = CircadianController(this)
+    val transitions = TransitionController(this)
     /** Latest home waiting to be written; one writer on IO, so saves coalesce and never block Main. */
     private val saves = Channel<SavedHome>(Channel.CONFLATED)
     /** Set when an unreadable home.json couldn't be moved aside, so it's never overwritten. */
@@ -113,9 +163,12 @@ class HomeStore(app: Application) : AndroidViewModel(app) {
             home = loadHome()
             floorPlans = FloorPlans.load(app)
             loadGoveeHome()
+            // LAN first: it answers in milliseconds and needs nothing from the cloud.
+            if (onboarded) scan()
             KeyStore.read(context)?.let { connectCloud(it) }
-            if (onboarded) scan() // LAN scan on every launch.
         }
+        watchNetwork()
+        circadian.load()
         live = this
         ScheduleAlarms.reschedule(app, home, demo)
         viewModelScope.launch { while (isActive) { if (!demo && sync.paired) syncNow(); delay(30_000) } }
@@ -133,19 +186,19 @@ class HomeStore(app: Application) : AndroidViewModel(app) {
         scan()
     }
 
-    fun removeKey() { KeyStore.delete(context); cloud = null; hasKey = false; log("Removed the Govee API key from this phone.") }
+    fun removeKey() { KeyStore.delete(context); cloud = null; hasKey = false; cloudConnected = false; log("Removed the Govee API key from this phone.") }
 
     fun useLanOnly() { lanOnly = true; prefs.edit().putBoolean("lanOnly", true).apply(); scan() }
 
     fun enterDemo() {
-        stopScene(); stopLan(); cloud = null
+        stopAutomation(); stopScene(); stopLan(); cloud = null; cloudConnected = false
         demo = true; prefs.edit().putBoolean("demo", true).apply()
         loadDemo()
         ScheduleAlarms.reschedule(context, home, demo = true)
     }
 
     fun leaveDemo() {
-        stopScene(); readings.clear()
+        stopAutomation(); stopScene(); readings.clear()
         demo = false; prefs.edit().putBoolean("demo", false).apply()
         home = loadHome()
         floorPlans = FloorPlans.load(context)
@@ -157,7 +210,15 @@ class HomeStore(app: Application) : AndroidViewModel(app) {
     }
 
     /** An unreadable home.json is kept as home.json.corrupt rather than replaced by the empty home on the next save. */
-    private fun loadHome(): SavedHome = HomeFile.load(context) ?: SavedHome().also {
+    private fun stopAutomation() { effects.stop(restore = false); transitions.cancel() }
+
+    /**
+     * The saved home with every light's address moved to [LightDevice.lastKnownIP]: nothing is "on this
+     * network" until it answers this launch, but the first probe and the first tap still go straight to it.
+     */
+    private fun loadHome(): SavedHome = loadSavedHome().let { h -> h.copy(devices = h.devices.map { it.copy(lastKnownIP = it.ip ?: it.lastKnownIP, ip = null, online = null) }) }
+
+    private fun loadSavedHome(): SavedHome = HomeFile.load(context) ?: SavedHome().also {
         if (!file.exists()) return@also
         message = if (HomeFile.moveAside(context)) "Your saved home couldn't be read, so Luma started empty. The unreadable file was kept as home.json.corrupt."
         else { saveBlocked = true; "Your saved home couldn't be read or moved aside. Nothing will be saved until Luma restarts, so the file isn't overwritten." }
@@ -184,25 +245,44 @@ class HomeStore(app: Application) : AndroidViewModel(app) {
     /** Cloud device list and state, then LAN discovery. Never runs in demo mode. */
     fun refresh() { if (demo) { message = "Demo mode: sample lights only."; return }; refreshCloud(); scan() }
 
+    /**
+     * The device list marks the cloud connected; state then fills in behind, a request per light at
+     * background priority, all in flight together. Lights that already answered on Wi-Fi are skipped
+     * (their state is fresher), unless the cloud knows something LAN doesn't: DreamView, or a sensor's readings.
+     */
     private fun refreshCloud() {
         val cloud = cloud ?: return
         viewModelScope.launch {
             loading = true
             try {
                 val listed = cloud.devices()
+                cloudConnected = true
                 update { saved -> saved.copy(devices = mergeCloud(saved.devices, listed)) }
                 log("Govee cloud listed ${listed.size} devices.")
-                for (device in home.devices.filter { d -> listed.any { it.id == d.id } }) {
-                    try {
-                        val (state, values) = cloud.stateAndReadings(device)
-                        replace(device.id) { it.copy(power = state.power, brightness = state.brightness, rgb = state.rgb, colorTemperature = state.colorTemperature, dreamView = state.dreamView, online = state.online, lastSeen = state.lastSeen) }
-                        readings[device.id] = values
-                    } catch (e: Exception) { log("${device.displayName}: ${e.message}", error = true) }
+                loading = false
+                val pending = home.devices.filter { d -> listed.any { it.id == d.id } && (!lanFresh(d) || !d.isLight || DreamView.capability(d) != null) }
+                coroutineScope {
+                    pending.map { device ->
+                        async {
+                            try {
+                                val (state, values) = cloud.stateAndReadings(device, GoveeCloud.Priority.BACKGROUND)
+                                replace(device.id) {
+                                    // It may have answered on Wi-Fi while this was in flight.
+                                    if (lanFresh(it)) it.copy(dreamView = state.dreamView)
+                                    else it.copy(power = state.power, brightness = state.brightness, rgb = state.rgb, colorTemperature = state.colorTemperature, dreamView = state.dreamView, online = state.online, lastSeen = state.lastSeen)
+                                }
+                                readings[device.id] = values
+                            } catch (e: CancellationException) { throw e } catch (e: Exception) { log("${device.displayName}: ${e.message}", error = true) }
+                        }
+                    }.awaitAll()
                 }
-            } catch (e: Exception) { log(e.message ?: "Govee cloud failed.", error = true); message = e.message }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { log(e.message ?: "Govee cloud failed.", error = true); message = e.message }
             finally { loading = false }
         }
     }
+
+    /** Answered on Wi-Fi since this launch. */
+    private fun lanFresh(d: LightDevice) = d.ip != null && d.power != null && (d.lastSeen ?: 0) >= launchedAt
 
     private fun mergeCloud(current: List<LightDevice>, listed: List<LightDevice>): List<LightDevice> {
         val out = current.toMutableList()
@@ -220,63 +300,287 @@ class HomeStore(app: Application) : AndroidViewModel(app) {
         return out
     }
 
-    /** Multicast scan to 239.255.255.250:4001; replies arrive on 4002. Needs the Wi-Fi multicast lock. */
+    private fun ensureLan(): GoveeLan = synchronized(lanLock) {
+        if (multicastLock == null) {
+            val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            multicastLock = wifi.createMulticastLock("luma-lan").apply { setReferenceCounted(false); acquire() }
+        }
+        val l = lan ?: GoveeLan(onDevice = { d -> viewModelScope.launch { mergeLan(d) } }, onError = { e -> viewModelScope.launch { log(e, error = true) } }).also { lan = it }
+        l.start()
+        l
+    }
+
+    /**
+     * Looks for lights: each scan goes straight to every address that answered before, to the
+     * multicast group, and to the broadcast addresses; replies arrive on 4002. Up to three scans
+     * (at 0, 180 and 600 ms), stopping once every known light has answered. Never waits on another scan.
+     */
     fun scan() {
         if (demo) { log("Demo mode: LAN discovery is disabled. Leave demo to discover real lights."); return }
-        viewModelScope.launch(Dispatchers.IO) {
-            scanMutex.withLock { try {
-                if (multicastLock == null) {
-                    val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-                    multicastLock = wifi.createMulticastLock("luma-lan").apply { setReferenceCounted(false); acquire() }
-                }
-                val l = lan ?: GoveeLan(onDevice = { d -> viewModelScope.launch { mergeLan(d) } }, onError = { e -> viewModelScope.launch { log(e, error = true) } }).also { lan = it }
-                l.start()
-                l.discover()
-                home.devices.filter { it.ip != null }.forEach { runCatching { l.requestStatus(it) } }
+        scanStartedAt = System.currentTimeMillis()
+        scanJob?.cancel()
+        val snapshot = home.devices
+        scanJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val l = ensureLan()
+                val live = snapshot.filter { it.ip != null }
+                live.forEach(l::registerKnown)
+                val known = snapshot.mapNotNull { it.lanAddress }.filter(LanPacket::isUnicastIPv4).distinct()
                 withContext(Dispatchers.Main) { lastScan = System.currentTimeMillis(); log("Looking for lights on the local network…") }
-            } catch (e: Exception) {
+                val since = System.nanoTime()
+                var waited = 0L
+                for (at in DISCOVERY_BURSTS_MS) {
+                    delay(at - waited); waited = at
+                    if (at > 0 && known.isNotEmpty() && l.heardFromAll(known, since)) break
+                    l.discover(known)
+                    if (at == 0L) live.forEach { runCatching { l.requestStatus(it) } }
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 withContext(Dispatchers.Main) { log("LAN scan failed: ${e.message}", error = true) }
-            } }
+            }
         }
+    }
+
+    /** A fresh socket and a full scan: for after the phone changed networks, or when a light went missing. */
+    fun turboRescan() {
+        if (demo) { message = "Demo mode: sample lights only."; return }
+        lan?.stop()
+        scan()
+        if (cloud != null && !cloudConnected) refreshCloud()
+    }
+
+    /** Joining or changing Wi-Fi probes again by itself; the multicast membership belongs to the old network. */
+    private fun watchNetwork() {
+        val manager = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) { viewModelScope.launch { networkChanged() } }
+            override fun onLinkPropertiesChanged(network: android.net.Network, properties: android.net.LinkProperties) { viewModelScope.launch { networkChanged() } }
+        }
+        val request = android.net.NetworkRequest.Builder().addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).addTransportType(android.net.NetworkCapabilities.TRANSPORT_ETHERNET).build()
+        runCatching { manager.registerNetworkCallback(request, callback); networkCallback = callback }
+    }
+
+    private fun networkChanged() {
+        // The callback also fires as it registers, moments after the launch scan.
+        if (demo || !onboarded || System.currentTimeMillis() - scanStartedAt < 1_500) return
+        lan?.stop()
+        scan()
     }
 
     private fun mergeLan(found: LightDevice) {
         if (demo) return
-        val i = home.devices.indexOfFirst { it.id.equals(found.id, ignoreCase = true) }
-        update { saved ->
-            val list = saved.devices.toMutableList()
-            if (i < 0) { list += found.copy(room = "Unassigned"); log("Found ${found.name} at ${found.ip}.") }
-            else list[i] = list[i].copy(ip = found.ip, online = true, lastSeen = found.lastSeen,
-                power = found.power ?: list[i].power, brightness = found.brightness ?: list[i].brightness,
-                rgb = found.rgb ?: list[i].rgb, colorTemperature = found.colorTemperature?.takeIf { it > 0 } ?: if (found.rgb != null) null else list[i].colorTemperature)
-            saved.copy(devices = list)
+        lanMedianRTTMs = lan?.medianRTTMs
+        val old = home.devices.firstOrNull { it.id.equals(found.id, ignoreCase = true) }
+        if (old == null) {
+            update { it.copy(devices = it.devices + found.copy(room = "Unassigned")) }
+            log("Found ${found.name} at ${found.ip}.")
+            return
         }
+        // A reply sent before Luma's last change to this light describes the past.
+        val settled = System.currentTimeMillis() - (commandedAt[old.id] ?: 0L) > STATUS_SETTLE_MS
+        val next = old.copy(ip = found.ip, lastKnownIP = found.ip ?: old.lastKnownIP, online = true, lastSeen = found.lastSeen, lanRTTMs = found.lanRTTMs ?: old.lanRTTMs).let {
+            if (!settled) it else it.copy(power = found.power ?: old.power, brightness = found.brightness ?: old.brightness, rgb = found.rgb ?: old.rgb,
+                colorTemperature = found.colorTemperature?.takeIf { k -> k > 0 } ?: if (found.rgb != null) null else old.colorTemperature)
+        }
+        // Nothing new but the time: skip the write unless the "last seen" is getting old.
+        if (next.copy(lastSeen = old.lastSeen, lanRTTMs = old.lanRTTMs) == old && (next.lastSeen ?: 0L) - (old.lastSeen ?: 0L) < 30_000) return
+        replace(old.id) { next }
     }
 
-    private fun stopLan() { lan?.stop(); lan = null; multicastLock?.release(); multicastLock = null }
+    private fun stopLan() {
+        scanJob?.cancel()
+        synchronized(lanLock) { lan?.stop(); lan = null; multicastLock?.release(); multicastLock = null }
+    }
 
-    override fun onCleared() { stopLan(); sceneJob?.cancel(); saves.close(); if (live === this) live = null }
+    override fun onCleared() {
+        networkCallback?.let { cb -> runCatching { context.getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
+        effects.stop(restore = false); stopLan(); sceneJob?.cancel(); saves.close(); if (live === this) live = null
+    }
 
     // ---- Control ----
 
-    fun perform(command: CapabilityCommand, ids: Collection<String>) {
+    /**
+     * Changes the lights on screen at once, then sends. [manual] is a person's change: it takes those
+     * lights back from a running effect, sleep fade or sunrise, and pauses adaptive daylight on them.
+     */
+    fun perform(command: CapabilityCommand, ids: Collection<String>, manual: Boolean = true) {
+        if (manual) touched(command, ids)
         for (id in ids) {
             val device = home.devices.firstOrNull { it.id == id } ?: continue
             try { CommandValidation.validate(command, device) } catch (e: Exception) { message = e.message; continue }
+            commandedAt[id] = System.currentTimeMillis()
             replace(id) { apply(it, command) }
             if (command.instance == "powerSwitch") LightControl.changed(context)
             if (demo || device.isDemo) continue
-            viewModelScope.launch { send(device, command) }
+            enqueue(id, command)
         }
     }
 
-    private suspend fun send(device: LightDevice, command: CapabilityCommand) {
+    private fun touched(command: CapabilityCommand, ids: Collection<String>) {
+        effects.yieldTo(ids); transitions.yieldTo(ids); circadian.touched(command, ids)
+    }
+
+    /**
+     * One lane per light. A newer value for the same control replaces the one still waiting (and a
+     * color replaces a waiting white, and the reverse); everything else keeps its place in line.
+     */
+    private fun enqueue(id: String, command: CapabilityCommand) {
+        val queue = queues.getOrPut(id) { LinkedHashMap() }
+        val key = if (command.instance in LightDevice.LAN_INSTANCES) command.instance else "${command.instance}#${queueSeq++}"
+        queue.remove(key)
+        if (command.instance == "colorRgb") queue.remove("colorTemperatureK")
+        if (command.instance == "colorTemperatureK") queue.remove("colorRgb")
+        queue[key] = command
+        if (workers[id]?.isActive == true) return
+        workers[id] = viewModelScope.launch {
+            try {
+                while (true) {
+                    val next = queues[id]?.entries?.firstOrNull() ?: break
+                    queues[id]?.remove(next.key)
+                    send(id, next.value)
+                }
+            } finally { workers.remove(id); if (queues[id].isNullOrEmpty()) queues.remove(id) }
+        }
+    }
+
+    /**
+     * Wi-Fi first: the command goes out, and the light has [GoveeLan.CONFIRM_MS] (longer for a light known
+     * to answer slowly) to reply. If the send fails or nothing comes back, the same command goes through
+     * Govee cloud when there's a key and the cloud knows the light. Commands to one light never overlap.
+     */
+    private suspend fun send(id: String, command: CapabilityCommand) = deviceLocks.getOrPut(id) { Mutex() }.withLock {
+        val device = home.devices.firstOrNull { it.id == id } ?: return@withLock
+        val started = System.nanoTime()
+        fun done(viaLan: Boolean) {
+            lastCommandLatencyMs = Math.round((System.nanoTime() - started) / 100_000.0) / 10.0
+            if (viaLan) lanCommandCount++ else cloudCommandCount++
+        }
         try {
             val l = lan
+            val ip = device.lanAddress
+            if (ip == null || l == null || command.instance !in LightDevice.LAN_INSTANCES) {
+                (cloud ?: throw IllegalStateException("${device.displayName} needs Govee cloud for this. Add your API key in Settings.")).control(device, command)
+                done(viaLan = false)
+                return@withLock
+            }
+            var lanError: Exception? = null
+            val timeout = ((device.lanRTTMs ?: 0.0) * 3).toLong().coerceIn(GoveeLan.CONFIRM_MS, 600L)
             // start() is a no-op on a live socket and reopens one dropped after a receive failure.
-            if (device.ip != null && l != null && command.instance in LightDevice.LAN_INSTANCES) withContext(Dispatchers.IO) { l.start(); l.control(device, command) }
-            else (cloud ?: throw IllegalStateException("${device.displayName} needs Govee cloud for this. Add your API key in Settings.")).control(device, command)
-        } catch (e: Exception) { log(e.message ?: "Command failed.", error = true); message = e.message }
+            val confirmed = try { withContext(Dispatchers.IO) { l.start(); l.controlConfirmed(device.copy(ip = ip), command, timeout) } }
+                catch (e: CancellationException) { throw e } catch (e: Exception) { lanError = e; false }
+            val c = cloud
+            when {
+                confirmed -> done(viaLan = true)
+                c != null && device.capabilities.any { it.instance == command.instance } -> {
+                    c.control(device, command)
+                    cloudFallbackCount++
+                    done(viaLan = false)
+                }
+                lanError != null -> throw lanError
+                // Sent, unanswered, and no cloud route: UDP carries no acknowledgment, so this is all that can be known.
+                else -> lanCommandCount++
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { log(e.message ?: "Command failed.", error = true); message = e.message }
+    }
+
+    // ---- Live dragging: preview at once, LAN datagrams at most every 65 ms, nothing to the cloud until release ----
+
+    fun streamManualBrightness(value: Int, ids: Collection<String>) = stream(ids) { CapabilityCommand.brightness(value.coerceIn(1, 100)) }
+    fun streamManualRGB(rgb: Int, ids: Collection<String>) = stream(ids) { CapabilityCommand.rgb(rgb and 0xFFFFFF) }
+    fun streamManualKelvin(kelvin: Int, ids: Collection<String>) = stream(ids) { CapabilityCommand.kelvin(kelvin.coerceIn(kelvinRange(it))) }
+
+    private fun stream(ids: Collection<String>, command: (LightDevice) -> CapabilityCommand) {
+        val targets = home.devices.filter { it.id in ids }.mapNotNull { d -> command(d).takeIf { d.supports(it.instance) }?.let { d to it } }
+        if (targets.isEmpty()) return
+        touched(targets.first().second, targets.map { it.first.id })
+        val byId = targets.associate { it.first.id to it.second }
+        // Shown, not saved: the release sends the final value through perform(), which saves.
+        home = home.copy(devices = home.devices.map { d -> byId[d.id]?.let { apply(d, it) } ?: d })
+        for ((device, c) in targets) {
+            val id = device.id
+            commandedAt[id] = System.currentTimeMillis()
+            if (demo || device.isDemo || device.lanAddress == null) continue
+            streamPending[id] = c
+            if (streamJobs[id]?.isActive == true) continue
+            streamJobs[id] = viewModelScope.launch {
+                while (true) {
+                    val next = streamPending.remove(id) ?: break
+                    lanSend(id) { l, d -> l.control(d, next) }
+                    delay(STREAM_INTERVAL_MS)
+                }
+            }
+        }
+    }
+
+    /** An unconfirmed LAN send to one light, off Main. Errors are dropped: the next frame replaces this one. */
+    private fun lanSend(id: String, block: (GoveeLan, LightDevice) -> Unit) {
+        val device = home.devices.firstOrNull { it.id == id } ?: return
+        val ip = device.lanAddress ?: return
+        val l = lan ?: return
+        viewModelScope.launch(lanStream) { runCatching { l.start(); block(l, device.copy(ip = ip)) } }
+    }
+
+    // ---- For the effect, daylight and transition engines ----
+
+    internal val engineScope get() = viewModelScope
+    internal fun pref(key: String): String? = prefs.getString(key, null)
+    internal fun setPref(key: String, value: String) = prefs.edit().putString(key, value).apply()
+
+    /** One streamed color/brightness update (an effect frame): shown at once, sent over LAN only. */
+    internal fun streamUpdate(u: StreamUpdate) {
+        previewStream(u.deviceID, u.target)
+        if (demo) return
+        lanSend(u.deviceID) { l, d ->
+            if (d.isDemo) return@lanSend
+            if (u.sendsColor) l.control(d, CapabilityCommand.rgb(u.target.rgb))
+            if (u.sendsBrightness) l.control(d, CapabilityCommand.brightness(u.target.brightness))
+        }
+    }
+
+    /** Per-LED mode for strips. Always turned off again when streaming stops. */
+    internal fun razerMode(ids: Collection<String>, on: Boolean) {
+        if (demo) return
+        if (on) { ids.forEach { id -> lanSend(id) { l, d -> if (!d.isDemo) l.setRazerMode(d, true) } }; return }
+        // Not viewModelScope: "off" must still go out when the screen or the app is closing. Same thread as the frames, so it lands after them.
+        val targets = home.devices.filter { it.id in ids && !it.isDemo && it.lanAddress != null }
+        LightControl.scope.launch(lanStream) { targets.forEach { runCatching { GoveeLan.razerOffOnce(it) } } }
+    }
+
+    /** One per-LED frame: the strip's gradient on screen, the frame on the wire. */
+    internal fun razerFrame(id: String, colors: List<Int>) {
+        if (colors.isEmpty()) return
+        home = home.copy(devices = home.devices.map { if (it.id == id) it.copy(palette = colors, rgb = colors[colors.size / 2], colorTemperature = null) else it })
+        if (demo) return
+        lanSend(id) { l, d -> if (!d.isDemo) l.streamRazer(d, colors) }
+    }
+
+    /** Puts lights back the way [snapshotSteps] found them. Not a manual change. */
+    internal fun restore(steps: List<SceneStep>) = steps.forEach { perform(it.command, listOf(it.deviceID), manual = false) }
+
+    fun setRazerCapable(id: String, on: Boolean) = replace(id) { it.copy(razerCapable = if (on) true else null) }
+
+    // ---- Quick commands and the floor-plan painter ----
+
+    fun runQuick(suggestion: QuickSuggestion) {
+        for (action in suggestion.actions) when (action) {
+            is QuickAction.Power -> perform(CapabilityCommand.power(action.on), action.ids.filter { id -> home.devices.any { it.id == id && it.supports("powerSwitch") } })
+            is QuickAction.Brightness -> perform(CapabilityCommand.brightness(action.percent), action.ids.filter { id -> home.devices.any { it.id == id && it.supports("brightness") } })
+            is QuickAction.Kelvin -> setKelvin(action.kelvin, action.ids)
+            is QuickAction.Color -> perform(CapabilityCommand.rgb(action.rgb), action.ids.filter { id -> home.devices.any { it.id == id && it.supports("colorRgb") } })
+            is QuickAction.Effect -> effects.start(action.ids, effects.config.copy(preset = action.preset))
+            is QuickAction.Transition -> transitions.start(action.kind, action.minutes, action.ids)
+            is QuickAction.Scene -> home.scenes.firstOrNull { it.id == action.sceneID }?.let(::runScene)
+        }
+        log("Quick command: ${suggestion.title}.")
+    }
+
+    /** Paints a gradient across the lit color lights placed on a floor. Never turns a light on. */
+    fun paintGradient(plan: com.designxdevelop.luma.core.FloorPlan, colors: List<Int>, direction: GradientDirection, reverse: Boolean) {
+        val pins = plan.pins.filter { pin -> home.devices.any { it.id == pin.deviceID && it.power == true && it.online != false && it.supports("colorRgb") } }
+        if (pins.isEmpty()) { message = "Turn on the color lights on this floor first: the painter only recolors lights that are on."; return }
+        SpatialGradient.paint(pins, colors, direction, reverse).forEach { (id, rgb) -> perform(CapabilityCommand.rgb(rgb), listOf(id)) }
+        val skipped = plan.pins.size - pins.size
+        message = "Painted ${pins.size} ${if (pins.size == 1) "light" else "lights"}." + if (skipped > 0) " $skipped off or without color were left alone." else ""
     }
 
     private fun apply(light: LightDevice, c: CapabilityCommand): LightDevice {
@@ -296,9 +600,11 @@ class HomeStore(app: Application) : AndroidViewModel(app) {
     /** Several commands to one light, sent in order (segment painting). */
     fun perform(commands: List<CapabilityCommand>, device: LightDevice) {
         try { commands.forEach { CommandValidation.validate(it, device) } } catch (e: Exception) { message = e.message; return }
+        touched(commands.firstOrNull() ?: return, listOf(device.id))
+        commandedAt[device.id] = System.currentTimeMillis()
         replace(device.id) { commands.fold(it, ::apply) }
         if (demo || device.isDemo) { log("Painted ${commands.size} segment groups on ${device.displayName}."); return }
-        viewModelScope.launch { for (c in commands) send(device, c) }
+        commands.forEach { enqueue(device.id, it) }
     }
 
     fun saveScene(scene: LightScene): Boolean = try {
@@ -315,6 +621,8 @@ class HomeStore(app: Application) : AndroidViewModel(app) {
     fun togglePower(device: LightDevice) = perform(CapabilityCommand.power(device.power != true), listOf(device.id))
 
     fun allOff() = perform(CapabilityCommand.power(false), home.devices.filter { it.isLight && it.power == true }.map { it.id })
+
+    fun allOn() = perform(CapabilityCommand.power(true), home.devices.filter { it.isLight && it.power != true && it.supports("powerSwitch") }.map { it.id })
 
     fun kelvinRange(d: LightDevice): IntRange {
         val range = d.capabilities.firstOrNull { it.instance == "colorTemperatureK" }?.parameters["range"]
@@ -366,7 +674,10 @@ class HomeStore(app: Application) : AndroidViewModel(app) {
 
     fun deleteScene(scene: LightScene) = update { s -> s.copy(scenes = s.scenes - scene, schedules = s.schedules.filter { it.sceneID != scene.id }) }
 
-    /** One scene runs at a time; steps go out in order with their delays. */
+    /**
+     * One scene runs at a time. Steps with no delay between them form a wave: every light in the wave
+     * starts at once, and each light's own steps go out in their exact order. A delay starts the next wave.
+     */
     fun runScene(scene: LightScene, saveRestorePoint: Boolean = true) {
         if (runningSceneID != null) { message = "A scene is already running. Stop it before starting another."; return }
         try { CommandValidation.validateScene(scene, home.devices) } catch (e: Exception) { message = e.message; return }
@@ -378,9 +689,26 @@ class HomeStore(app: Application) : AndroidViewModel(app) {
         runningSceneID = scene.id
         log("Running ${scene.name}.")
         sceneJob = viewModelScope.launch {
-            try { for (step in scene.steps) { delay(step.delayMilliseconds.toLong()); perform(step.command, listOf(step.deviceID)) } }
-            finally { runningSceneID = null }
+            try {
+                for (wave in SceneWaves.plan(scene.steps)) {
+                    delay(wave.delayMilliseconds.toLong())
+                    // Not children of this job: stopping the scene stops later waves, not sends already on their way.
+                    wave.lanes.forEach { lane -> viewModelScope.async { for (step in lane) dispatch(step) } }
+                }
+            } finally { runningSceneID = null }
         }
+    }
+
+    /** A scene step: shown at once, then sent in its light's lane without being merged with its neighbors. */
+    private suspend fun dispatch(step: SceneStep) {
+        val device = home.devices.firstOrNull { it.id == step.deviceID } ?: return
+        try { CommandValidation.validate(step.command, device) } catch (e: Exception) { message = e.message; return }
+        touched(step.command, listOf(device.id))
+        commandedAt[device.id] = System.currentTimeMillis()
+        replace(device.id) { apply(it, step.command) }
+        if (step.command.instance == "powerSwitch") LightControl.changed(context)
+        if (demo || device.isDemo) return
+        send(device.id, step.command)
     }
 
     fun stopScene() { sceneJob?.cancel(); sceneJob = null; runningSceneID = null }

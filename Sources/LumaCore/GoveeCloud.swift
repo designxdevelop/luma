@@ -1,22 +1,56 @@
 import Foundation
 
-/// Govee's current capability API. Requests are serialized and paced; commands are never retried automatically.
+public enum RequestPriority: Int, Sendable, Comparable {
+    case background = 0, interactive = 1, control = 2
+    public static func < (l: Self, r: Self) -> Bool { l.rawValue < r.rawValue }
+}
+
+/// Concurrent HTTP requests share paced dispatch slots. Commands are never retried automatically.
 /// Reads get one paced retry after a transient transport failure (e.g. a stalled pooled connection).
 public actor GoveeCloud {
     private let apiKey: String
     private let session: URLSession
-    private var tail: Task<Void, Never>?
+    private struct Waiter {
+        let sequence: UInt64
+        let priority: RequestPriority
+        let deviceID: String?
+        let readKey: String?
+        let continuation: CheckedContinuation<Void, any Error>
+    }
+
+    private var sequence: UInt64 = 0
+    private var waiters: [Waiter] = []
+    private var wake: Task<Void, Never>?
     private var nextAccount = ContinuousClock.now
     private var nextDevice: [String: ContinuousClock.Instant] = [:]
     private var nextRead: [String: ContinuousClock.Instant] = [:]
 
-    public init(apiKey: String, session: URLSession = .shared) {
-        self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.session = session
+    private let canPrewarm: Bool
+
+    public static func makeDefaultSession() -> URLSession {
+        let configuration = URLSessionConfiguration.default
+        configuration.httpMaximumConnectionsPerHost = 6
+        configuration.timeoutIntervalForRequest = 20
+        configuration.waitsForConnectivity = false
+        return URLSession(configuration: configuration)
     }
 
-    public func devices() async throws -> [LightDevice] {
-        let root = try await request(path: "user/devices")
+    public init(apiKey: String, session: URLSession? = nil) {
+        self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.session = session ?? Self.makeDefaultSession()
+        self.canPrewarm = session == nil
+    }
+
+    public func prewarm() async {
+        guard canPrewarm, !apiKey.isEmpty,
+              let url = URL(string: "https://openapi.api.govee.com/") else { return }
+        var request = URLRequest(url: url, timeoutInterval: 3)
+        request.httpMethod = "HEAD"
+        _ = try? await session.data(for: request)
+    }
+
+    public func devices(priority: RequestPriority = .interactive) async throws -> [LightDevice] {
+        let root = try await request(path: "user/devices", priority: priority)
         guard let rows = root["data"]?.array else { throw LumaError.message("Govee returned an invalid device list.") }
         return try rows.compactMap { row in
             guard let id = row["device"]?.string, let sku = row["sku"]?.string else {
@@ -29,11 +63,11 @@ public actor GoveeCloud {
         }
     }
 
-    public func state(for device: LightDevice) async throws -> LightDevice { try await stateAndReadings(for: device).device }
+    public func state(for device: LightDevice, priority: RequestPriority = .interactive) async throws -> LightDevice { try await stateAndReadings(for: device, priority: priority).device }
 
     /// State plus readable values with no dedicated control (sensor readings, appliance modes). None for offline devices.
-    public func stateAndReadings(for device: LightDevice) async throws -> (device: LightDevice, readings: [DeviceReadings.Reading]) {
-        let root = try await request(path: "device/state", device: device)
+    public func stateAndReadings(for device: LightDevice, priority: RequestPriority = .interactive) async throws -> (device: LightDevice, readings: [DeviceReadings.Reading]) {
+        let root = try await request(path: "device/state", device: device, priority: priority)
         guard let payload = root["payload"], let capabilities = payload["capabilities"]?.array else {
             throw LumaError.message("Govee returned invalid device state.")
         }
@@ -60,12 +94,12 @@ public actor GoveeCloud {
         return (updated, DeviceReadings.parse(payload, capabilities: device.capabilities))
     }
 
-    public func control(device: LightDevice, command: CapabilityCommand) async throws {
-        _ = try await request(path: "device/control", device: device, command: command)
+    public func control(device: LightDevice, command: CapabilityCommand, priority: RequestPriority = .control) async throws {
+        _ = try await request(path: "device/control", device: device, command: command, priority: priority)
     }
 
-    public func scenes(for device: LightDevice, diy: Bool = false) async throws -> [Capability] {
-        let root = try await request(path: diy ? "device/diy-scenes" : "device/scenes", device: device)
+    public func scenes(for device: LightDevice, diy: Bool = false, priority: RequestPriority = .background) async throws -> [Capability] {
+        let root = try await request(path: diy ? "device/diy-scenes" : "device/scenes", device: device, priority: priority)
         guard let payload = root["payload"] else { throw LumaError.message("Govee returned invalid scene data.") }
         try validateIdentity(payload, device: device)
         if let capabilities = payload["capabilities"] { return try decodeCapabilities(capabilities) }
@@ -93,26 +127,75 @@ public actor GoveeCloud {
         if let sku = payload["sku"]?.string, sku != device.sku { throw LumaError.message("Govee returned a different device model.") }
     }
 
-    private func request(path: String, device: LightDevice? = nil, command: CapabilityCommand? = nil) async throws -> JSONValue {
-        let previous = tail
-        let operation = Task {
-            await previous?.value
-            try Task.checkCancellation()
-            do { return try await execute(path: path, device: device, command: command) }
-            catch let error as URLError where command == nil && Self.transient.contains(error.code) {
-                // The retry still waits for the existing per-read, per-device, and account pacing.
+    private func request(path: String, device: LightDevice? = nil, command: CapabilityCommand? = nil,
+                         priority: RequestPriority) async throws -> JSONValue {
+        var attempt = 1
+        while true {
+            do { return try await execute(path: path, device: device, command: command, priority: priority) }
+            catch let error as URLError {
                 try Task.checkCancellation()
-                do { return try await execute(path: path, device: device, command: command) }
-                catch let error as URLError { throw Self.describe(error, path: path, attempts: 2) }
+                guard attempt == 1, command == nil, Self.transient.contains(error.code) else {
+                    throw Self.describe(error, path: path, attempts: attempt)
+                }
+                attempt += 1
             }
-            catch let error as URLError { throw Self.describe(error, path: path, attempts: 1) }
         }
-        tail = Task { _ = await operation.result }
-        return try await withTaskCancellationHandler {
-            try await operation.value
+    }
+
+    private func reserve(deviceID: String?, readKey: String?, priority: RequestPriority) async throws {
+        let id = sequence
+        sequence += 1
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            try await withCheckedThrowingContinuation { continuation in
+                waiters.append(Waiter(sequence: id, priority: priority, deviceID: deviceID, readKey: readKey,
+                                      continuation: continuation))
+                schedule()
+            }
         } onCancel: {
-            operation.cancel()
+            Task { await self.cancel(sequence: id) }
         }
+    }
+
+    private func cancel(sequence: UInt64) {
+        guard let index = waiters.firstIndex(where: { $0.sequence == sequence }) else { return }
+        waiters.remove(at: index).continuation.resume(throwing: CancellationError())
+        schedule()
+    }
+
+    private func earliestSlot(_ waiter: Waiter) -> ContinuousClock.Instant {
+        max(nextAccount, waiter.deviceID.flatMap { nextDevice[$0] } ?? nextAccount,
+            waiter.readKey.flatMap { nextRead[$0] } ?? nextAccount)
+    }
+
+    /// Only grant a slot when it is usable. A cooling device never owns a future account slot.
+    private func schedule() {
+        wake?.cancel()
+        wake = nil
+        let now = ContinuousClock.now
+        var selected: Int?
+        for i in waiters.indices where earliestSlot(waiters[i]) <= now {
+            // Array order is arrival order, including after cancellation and retry.
+            if selected.map({ waiters[$0].priority < waiters[i].priority }) ?? true { selected = i }
+        }
+        if let selected {
+            let waiter = waiters.remove(at: selected)
+            nextAccount = now.advanced(by: .milliseconds(84))
+            if let id = waiter.deviceID { nextDevice[id] = now.advanced(by: .seconds(1)) }
+            if let key = waiter.readKey { nextRead[key] = now.advanced(by: .seconds(2)) }
+            waiter.continuation.resume()
+        }
+        guard let next = waiters.map(earliestSlot).min() else { return }
+        wake = Task {
+            do { try await ContinuousClock().sleep(until: next) } catch { return }
+            guard !Task.isCancelled else { return }
+            schedule()
+        }
+    }
+
+    private func pauseAccount(for seconds: Double) {
+        nextAccount = max(nextAccount, .now.advanced(by: .seconds(seconds)))
+        schedule()
     }
 
     static let transient: Set<URLError.Code> = [.timedOut, .networkConnectionLost, .cannotConnectToHost, .dnsLookupFailed, .cannotFindHost]
@@ -141,18 +224,9 @@ public actor GoveeCloud {
         return LumaError.message("Govee cloud \(reason) while \(step)\(tries) (URLError \(error.code.rawValue)).\(outcome) LAN control is unaffected.")
     }
 
-    private func execute(path: String, device: LightDevice?, command: CapabilityCommand?) async throws -> JSONValue {
+    private func execute(path: String, device: LightDevice?, command: CapabilityCommand?, priority: RequestPriority) async throws -> JSONValue {
         guard !apiKey.isEmpty else { throw LumaError.message("Add your Govee API key in Settings first.") }
         let readKey = path + ":" + (device?.id ?? "account")
-        var ready = nextAccount
-        if let device, let next = nextDevice[device.id] { ready = max(ready, next) }
-        if command == nil, let next = nextRead[readKey] { ready = max(ready, next) }
-        if ready > .now { try await ContinuousClock().sleep(until: ready) }
-        try Task.checkCancellation()
-        let now = ContinuousClock.now
-        nextAccount = now.advanced(by: .milliseconds(84))
-        if let device { nextDevice[device.id] = now.advanced(by: .seconds(1)) }
-        if command == nil { nextRead[readKey] = now.advanced(by: .seconds(2)) }
         guard let url = URL(string: "https://openapi.api.govee.com/router/api/v1/" + path) else {
             throw LumaError.message("Invalid Govee endpoint.")
         }
@@ -167,11 +241,13 @@ public actor GoveeCloud {
             }
             request.httpBody = try JSONEncoder().encode(JSONValue.object(["requestId": .string(UUID().uuidString), "payload": .object(payload)]))
         } else { request.httpMethod = "GET" }
+        try await reserve(deviceID: device?.id, readKey: command == nil ? readKey : nil, priority: priority)
+        try Task.checkCancellation()
         let (data, response) = try await session.data(for: request)
         guard let response = response as? HTTPURLResponse else { throw LumaError.message("Govee did not return an HTTP response.") }
         if response.statusCode == 429 {
             let seconds = min(3600, max(2, Double(response.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 60))
-            nextAccount = .now.advanced(by: .seconds(seconds))
+            pauseAccount(for: seconds)
         }
         guard (200..<300).contains(response.statusCode) else {
             switch response.statusCode {
@@ -183,7 +259,7 @@ public actor GoveeCloud {
         guard data.count <= 8 * 1024 * 1024 else { throw LumaError.message("Govee response is too large.") }
         let root = try JSONDecoder().decode(JSONValue.self, from: data)
         guard root["code"]?.number == 200 else {
-            if root["code"]?.number == 429 { nextAccount = .now.advanced(by: .seconds(60)) }
+            if root["code"]?.number == 429 { pauseAccount(for: 60) }
             let code = root["code"]?.number.map { String($0) } ?? "missing code"
             // Avoid echoing arbitrary remote response text, which may include account details.
             throw LumaError.message("Govee rejected the request (\(code)).")

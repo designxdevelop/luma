@@ -24,8 +24,9 @@ public struct LumaApp: App {
             MenuBarView(store: store, navigation: navigation)
         } label: {
             // The capture indicator stays visible even with the main window closed.
-            Image(systemName: store.screenSync.phase == .running ? "record.circle" : store.poweredCount > 0 ? "lightbulb.led.wide.fill" : "lightbulb.led.wide")
+            Image(systemName: store.screenSync.phase == .running || store.liveEffects.running ? "record.circle" : store.poweredCount > 0 ? "lightbulb.led.wide.fill" : "lightbulb.led.wide")
         }
+        .menuBarExtraStyle(.window)
     }
 }
 
@@ -43,6 +44,12 @@ struct LumaCommands: Commands {
         CommandGroup(replacing: .appInfo) { Button("About Luma") { showAboutPanel() } }
         CommandGroup(replacing: .appSettings) { Button("Settings…") { presentMainWindow(openWindow, navigation: navigation, page: .settings) }.keyboardShortcut(",") }
         CommandGroup(before: .sidebar) {
+            Button("Quick Command…") {
+                presentMainWindow(openWindow, navigation: navigation)
+                navigation.showingCommandPalette = true
+            }
+            .keyboardShortcut("k", modifiers: .command)
+            Divider()
             ForEach(Page.allCases, id: \.self) { page in
                 Button(page.rawValue) { presentMainWindow(openWindow, navigation: navigation, page: page) }.keyboardShortcut(page.shortcut)
             }
@@ -54,7 +61,14 @@ struct LumaCommands: Commands {
             Button("Turn All Lights Off") { store.perform(.power(false), ids: store.lights.filter { $0.supports("powerSwitch") }.map(\.id)) }
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option]).disabled(store.devices.isEmpty)
             Divider()
-            Button("Find Lights on Wi-Fi") { store.discover() }.disabled(store.scanning || store.demo)
+            Button("Toggle Adaptive Daylight") {
+                let next = !store.circadian.enabled
+                store.circadian.configure(enabled: next)
+                if next { store.circadian.applyNow() }
+            }
+            Button("Stop Live Effect") { store.liveEffects.stop() }.disabled(!store.liveEffects.running)
+            Divider()
+            Button("Find Lights on Wi-Fi") { store.fastDiscoverLAN() }.disabled(store.scanning || store.demo)
             Button("Stop Running Scene") { store.stopScene() }.keyboardShortcut(".", modifiers: .command).disabled(store.runningSceneID == nil)
             Button("Stop \(store.screenSync.title)") { store.screenSync.stop() }.disabled(!store.screenSync.isActive)
         }
@@ -70,44 +84,123 @@ struct MenuBarView: View {
     let navigation: LumaNavigation
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        Text(store.devices.isEmpty ? "Luma · No lights yet" : "Luma · \(store.poweredCount) of \(store.devices.count) lights on")
-        Button("Open Luma") { presentMainWindow(openWindow, navigation: navigation) }
-        if store.screenSync.isActive {
-            Divider()
-            Text(store.screenSync.phase == .paused ? "\(store.screenSync.title) paused" : (store.screenSync.source?.isAudio == true ? "Listening to \(store.screenSync.source?.name ?? "audio")" : "Screen Sync is capturing \(store.screenSync.source?.name ?? "your screen")"))
-            if store.screenSync.phase == .paused { Button("Resume \(store.screenSync.title)") { Task { await store.screenSync.start() } } }
-            else { Button("Pause \(store.screenSync.title)") { store.screenSync.pause() } }
-            Button("Stop \(store.screenSync.title)") { store.screenSync.stop() }
-        }
-        Divider()
-        Button("Turn All Lights On") { store.perform(.power(true), ids: store.lights.filter { $0.supports("powerSwitch") }.map(\.id)) }.disabled(store.devices.isEmpty)
-        Button("Turn All Lights Off") { store.perform(.power(false), ids: store.lights.filter { $0.supports("powerSwitch") }.map(\.id)) }.disabled(store.devices.isEmpty)
-        if store.rooms.count > 1 {
-            Section("Rooms") {
-                ForEach(store.rooms, id: \.self) { room in
-                    let lights = store.lights.filter { $0.room == room && $0.supports("powerSwitch") }
-                    Menu("\(room) · \(lights.filter { $0.power == true }.count) of \(lights.count) on") {
-                        Button("Turn On") { store.perform(.power(true), ids: lights.map(\.id)) }
-                        Button("Turn Off") { store.perform(.power(false), ids: lights.map(\.id)) }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.devices.isEmpty ? "Luma · No lights yet" : "\(store.poweredCount) of \(store.devices.count) lights on")
+                        .font(.system(size: 13, weight: .semibold))
+                    HStack(spacing: 6) {
+                        Text(store.cloudConnected ? "Cloud + LAN" : (store.devices.contains { $0.ip != nil } ? "Local Wi-Fi" : (store.demo ? "Demo" : "Offline")))
+                        if let rtt = store.lanMedianRTTMs { Text("· \(Int(rtt.rounded())) ms LAN") }
                     }
-                    .disabled(lights.isEmpty)
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button {
+                    presentMainWindow(openWindow, navigation: navigation)
+                    navigation.showingCommandPalette = true
+                } label: { Image(systemName: "magnifyingglass") }
+                .buttonStyle(.bordered).controlSize(.small).help("Quick Command (⌘K)")
+                Button("Open") { presentMainWindow(openWindow, navigation: navigation) }
+                    .buttonStyle(.borderedProminent).controlSize(.small)
+            }
+
+            HStack(spacing: 8) {
+                Button("All On") { store.perform(.power(true), ids: store.lights.filter { $0.supports("powerSwitch") }.map(\.id)) }
+                    .buttonStyle(.bordered).frame(maxWidth: .infinity).disabled(store.devices.isEmpty)
+                Button("All Off") { store.perform(.power(false), ids: store.lights.filter { $0.supports("powerSwitch") }.map(\.id)) }
+                    .buttonStyle(.bordered).frame(maxWidth: .infinity).disabled(store.devices.isEmpty)
+            }
+            .controlSize(.small)
+
+            HStack(spacing: 8) {
+                Toggle("Daylight", isOn: Binding(get: { store.circadian.enabled }, set: { next in
+                    store.circadian.configure(enabled: next)
+                    if next { store.circadian.applyNow() }
+                }))
+                .toggleStyle(.switch).controlSize(.small).font(.system(size: 12, weight: .medium))
+                Spacer()
+                if let active = store.liveEffects.active {
+                    Button("Stop \(active.config.preset.rawValue.capitalized)") { store.liveEffects.stop() }
+                        .buttonStyle(.bordered).controlSize(.small)
                 }
             }
-        }
-        if !store.home.scenes.isEmpty {
-            Section("Scenes") {
-                ForEach(store.home.scenes) { scene in
-                    Button(scene.name) { do { try store.runScene(scene) } catch { store.log(error.localizedDescription, error: true) } }
-                        .disabled(store.runningSceneID != nil)
+
+            if store.screenSync.isActive {
+                HStack(spacing: 8) {
+                    Text(store.screenSync.phase == .paused ? "\(store.screenSync.title) paused" : "\(store.screenSync.title) active")
+                        .font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    Spacer()
+                    if store.screenSync.phase == .paused {
+                        Button("Resume") { Task { await store.screenSync.start() } }.controlSize(.small)
+                    } else {
+                        Button("Pause") { store.screenSync.pause() }.controlSize(.small)
+                    }
+                    Button("Stop") { store.screenSync.stop() }.controlSize(.small)
+                }
+                .padding(8).background(Color.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+
+            if !store.rooms.isEmpty {
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(store.rooms, id: \.self) { room in
+                            let lights = store.lights(in: room).filter { $0.supports("powerSwitch") }
+                            let onCount = lights.filter { $0.power == true }.count
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(room).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                    Text("\(onCount) of \(lights.count) on").font(.system(size: 10)).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Toggle("", isOn: Binding(get: { onCount > 0 }, set: { store.perform(.power($0), ids: lights.map(\.id)) }))
+                                    .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                                    .disabled(lights.isEmpty)
+                            }
+                        }
+                    }
+                }
+                .frame(maxHeight: 160)
+            }
+
+            if !store.home.scenes.isEmpty {
+                Divider()
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Scenes").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                        Spacer()
+                        if store.runningSceneID != nil {
+                            Button("Stop Scene") { store.stopScene() }.buttonStyle(.borderless).controlSize(.small)
+                        }
+                    }
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                        ForEach(store.home.scenes.prefix(6)) { scene in
+                            Button {
+                                do { try store.runScene(scene) } catch { store.log(error.localizedDescription, error: true) }
+                            } label: {
+                                Label(scene.name, systemImage: scene.symbol).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(.bordered).controlSize(.small).disabled(store.runningSceneID != nil)
+                        }
+                    }
                 }
             }
+
+            Divider()
+            HStack(spacing: 10) {
+                Button(store.scanning ? "Scanning…" : "Find Lights") { store.fastDiscoverLAN() }
+                    .buttonStyle(.borderless).controlSize(.small).disabled(store.scanning || store.demo)
+                Button("Settings…") { presentMainWindow(openWindow, navigation: navigation, page: .settings) }
+                    .buttonStyle(.borderless).controlSize(.small)
+                Spacer()
+                Button("Quit") { store.shutdown(); NSApplication.shared.terminate(nil) }
+                    .buttonStyle(.borderless).controlSize(.small).keyboardShortcut("q")
+            }
+            .foregroundStyle(.secondary)
         }
-        if store.runningSceneID != nil { Button("Stop Running Scene") { store.stopScene() } }
-        Divider()
-        Button("Settings…") { presentMainWindow(openWindow, navigation: navigation, page: .settings) }
-        Button("About Luma") { showAboutPanel() }
-        Divider()
-        Button("Quit Luma") { store.shutdown(); NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
+        .padding(14)
+        .frame(width: 330)
     }
 }
 #endif

@@ -1,5 +1,6 @@
 #if canImport(AppIntents)
 import AppIntents
+import LumaCore
 import LumaUI
 
 // Siri and Shortcuts actions. They run inside the Luma app process (no extension),
@@ -188,6 +189,81 @@ public struct ApplyGoveeSceneIntent: AppIntent {
     public static var parameterSummary: some ParameterSummary { Summary("Apply \(\.$scene) to \(\.$room)") }
     @MainActor public func perform() async throws -> some IntentResult & ProvidesDialog {
         .result(dialog: "\(try await LumaSiri.applyGoveeScene(scene.id, room: room.id))")
+    }
+}
+
+// MARK: - Live effects, transitions, and circadian daylight
+
+public enum LiveEffectAppEnum: String, AppEnum {
+    case aurora, ocean, candle, rainbow, breathe
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Live Effect"
+    public static let caseDisplayRepresentations: [LiveEffectAppEnum: DisplayRepresentation] = [
+        .aurora: "Aurora", .ocean: "Ocean", .candle: "Candle", .rainbow: "Rainbow", .breathe: "Breathe"
+    ]
+    public var preset: LiveEffectPreset {
+        switch self {
+        case .aurora: .aurora
+        case .ocean: .ocean
+        case .candle: .candle
+        case .rainbow: .rainbow
+        case .breathe: .breathe
+        }
+    }
+}
+
+public struct ToggleRoomIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Toggle Room Lights"
+    public static let description = IntentDescription("Turns off a room if any light is on, or turns every light in the room on.")
+    @Parameter(title: "Room") public var room: RoomEntity
+    public init() {}
+    public static var parameterSummary: some ParameterSummary { Summary("Toggle \(\.$room)") }
+    @MainActor public func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(try await LumaSiri.toggleRoom(room.id))")
+    }
+}
+
+public struct StartLiveEffectIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Start Live Effect"
+    public static let description = IntentDescription("Streams an animated live lighting effect across a room.")
+    @Parameter(title: "Effect") public var effect: LiveEffectAppEnum
+    @Parameter(title: "Room") public var room: RoomEntity
+    public init() {}
+    public static var parameterSummary: some ParameterSummary { Summary("Start \(\.$effect) in \(\.$room)") }
+    @MainActor public func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(try await LumaSiri.startLiveEffect(effect.preset, room: room.id))")
+    }
+}
+
+public struct StopLiveEffectIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Stop Live Effect"
+    public static let description = IntentDescription("Stops any running live lighting effect in Luma.")
+    public init() {}
+    public static var parameterSummary: some ParameterSummary { Summary("Stop live effects") }
+    @MainActor public func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(await LumaSiri.stopLiveEffect())")
+    }
+}
+
+public struct SleepFadeRoomIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Sleep Fade Room"
+    public static let description = IntentDescription("Smoothly dims and warms a room's lights before turning them off.")
+    @Parameter(title: "Room") public var room: RoomEntity
+    @Parameter(title: "Minutes", default: 30, inclusiveRange: (1, 120)) public var minutes: Int
+    public init() {}
+    public static var parameterSummary: some ParameterSummary { Summary("Sleep fade \(\.$room) over \(\.$minutes) minutes") }
+    @MainActor public func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(try await LumaSiri.sleepFade(room: room.id, minutes: minutes))")
+    }
+}
+
+public struct ToggleCircadianIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Set Adaptive Daylight"
+    public static let description = IntentDescription("Enables or disables Circadian Adaptive Daylight in Luma.")
+    @Parameter(title: "Enabled", default: true) public var enabled: Bool
+    public init() {}
+    public static var parameterSummary: some ParameterSummary { Summary("Set Adaptive Daylight to \(\.$enabled)") }
+    @MainActor public func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(await LumaSiri.setCircadian(enabled))")
     }
 }
 #endif

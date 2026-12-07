@@ -3,10 +3,32 @@ import Observation
 import LumaCore
 
 enum Page: String, CaseIterable {
-    // Screen Sync is last so ⌘1–⌘5 keep their meaning.
-    case lights = "Lights", scenes = "Scenes", automations = "Automations", activity = "Activity", settings = "Settings", screenSync = "Screen Sync"
-    var icon: String { switch self { case .lights: "lightbulb.2"; case .scenes: "sparkles.rectangle.stack"; case .automations: "clock.arrow.2.circlepath"; case .activity: "list.bullet.rectangle"; case .settings: "gearshape"; case .screenSync: "display" } }
-    var shortcut: KeyEquivalent { switch self { case .lights: "1"; case .scenes: "2"; case .automations: "3"; case .activity: "4"; case .settings: "5"; case .screenSync: "6" } }
+    // Screen Sync stays 6th so ⌘1–⌘6 keep their meaning.
+    case lights = "Lights", scenes = "Scenes", automations = "Automations", activity = "Activity", settings = "Settings", screenSync = "Screen Sync", effects = "Live Effects", daylight = "Daylight"
+    var icon: String {
+        switch self {
+        case .lights: "lightbulb.2"
+        case .scenes: "sparkles.rectangle.stack"
+        case .automations: "clock.arrow.2.circlepath"
+        case .activity: "list.bullet.rectangle"
+        case .settings: "gearshape"
+        case .screenSync: "display"
+        case .effects: "sparkles"
+        case .daylight: "sun.horizon"
+        }
+    }
+    var shortcut: KeyEquivalent {
+        switch self {
+        case .lights: "1"
+        case .scenes: "2"
+        case .automations: "3"
+        case .activity: "4"
+        case .settings: "5"
+        case .screenSync: "6"
+        case .effects: "7"
+        case .daylight: "8"
+        }
+    }
 }
 
 enum SidebarItem: Hashable {
@@ -15,6 +37,7 @@ enum SidebarItem: Hashable {
 
 @Observable final class LumaNavigation {
     var selection: SidebarItem? = .page(.lights)
+    var showingCommandPalette = false
 }
 
 struct RootView: View {
@@ -34,6 +57,7 @@ struct RootView: View {
             #endif
         }
         .sheet(isPresented: $connecting) { ConnectionSheet(store: store) }
+        .sheet(isPresented: $navigation.showingCommandPalette) { CommandPaletteView(store: store) }
         .onAppear { appearance.apply() }
     }
 
@@ -76,9 +100,11 @@ struct RootView: View {
 
     @ViewBuilder private func detail(_ item: SidebarItem) -> some View {
         switch item {
-        case .page(.lights): LightsView(store: store, room: nil, connecting: $connecting)
-        case .room(let room): LightsView(store: store, room: room, connecting: $connecting).id(room)
+        case .page(.lights): LightsView(store: store, room: nil, connecting: $connecting, openCommandPalette: { navigation.showingCommandPalette = true })
+        case .room(let room): LightsView(store: store, room: room, connecting: $connecting, openCommandPalette: { navigation.showingCommandPalette = true }).id(room)
         case .page(.scenes): ScenesView(store: store)
+        case .page(.effects): LiveEffectsView(store: store)
+        case .page(.daylight): CircadianView(store: store)
         case .page(.automations): AutomationsView(store: store)
         case .page(.activity): ActivityView(store: store)
         case .page(.settings): SettingsView(store: store)
@@ -91,7 +117,7 @@ struct RootView: View {
     private var sidebar: some View {
         List(selection: $navigation.selection) {
             Section {
-                ForEach([Page.lights, .scenes, .automations, .activity, .screenSync], id: \.self) { page in
+                ForEach([Page.lights, .scenes, .effects, .daylight, .automations, .activity, .screenSync], id: \.self) { page in
                     Label(page.rawValue, systemImage: page.icon)
                         .badge(badge(for: page))
                         .tag(SidebarItem.page(page))
@@ -142,6 +168,8 @@ struct RootView: View {
         case .activity: store.activity.contains(where: \.isError) ? Text("\(store.activity.filter(\.isError).count)") : nil
         case .settings: nil
         case .screenSync: switch store.screenSync.phase { case .running, .starting: Text("Live"); case .paused: Text("Paused"); case .idle: nil }
+        case .effects: store.liveEffects.running ? Text("Live") : nil
+        case .daylight: store.circadian.enabled ? Text("On") : nil
         }
     }
 

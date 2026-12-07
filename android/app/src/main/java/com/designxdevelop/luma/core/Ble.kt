@@ -59,6 +59,23 @@ object GoveeBle {
     fun brightness(percent: Int): ByteArray { if (percent !in 0..100) throw LumaException("Brightness must be 0–100."); return frame(0x33, 0x04, percent) }
     fun color(r: Int, g: Int, b: Int, mask: Int) = frame(0x33, 0x05, 0x15, 0x01, r, g, b, 0, 0, 0, 0, 0, mask and 255, (mask shr 8) and 255)
 
+    /** Legacy whole-light RGB (Jaano/govee_lights, GOVEE_BLE.md §2.4). */
+    fun classicColor(r: Int, g: Int, b: Int) = frame(0x33, 0x05, 0x02, r and 255, g and 255, b and 255)
+
+    /**
+     * Whole-light white for bulbs with the 0x0D color grammar. The CCT is big-endian and the
+     * accompanying RGB tint is repeated on either side (same bytes as GoveeBLE.kelvin in Swift).
+     */
+    fun kelvin(value: Int): ByteArray {
+        if (value !in 2000..9000) throw LumaException("White temperature must be 2000–9000 K.")
+        val t = value / 100.0
+        fun channel(v: Double) = Math.round(v).coerceIn(0L, 255L).toInt()
+        val r = channel(if (t <= 66) 255.0 else 329.698727446 * Math.pow(t - 60, -0.1332047592))
+        val g = channel(if (t <= 66) 99.4708025861 * Math.log(t) - 161.1195681661 else 288.1221695283 * Math.pow(t - 60, -0.0755148492))
+        val b = channel(if (t >= 66) 255.0 else 138.5177312231 * Math.log(t - 10) - 305.0447927307)
+        return frame(0x33, 0x05, 0x0D, r, g, b, value shr 8, value and 255, r, g, b)
+    }
+
     enum class VideoSource(val raw: Int) { Movie(0), Game(1) }
 
     fun videoMode(source: VideoSource, wholeScreen: Boolean, saturation: Int, soundEffects: Boolean, softness: Int): ByteArray {
@@ -143,19 +160,48 @@ object GoveeBle {
     }
 }
 
-/** What Luma may do over Bluetooth for one model and revision (GoveeBLEProfile in Swift). */
-data class BleProfile(val model: String, val name: String, val features: Set<Feature>, val wholeMask: Int, val dreamViewMemberLimit: Int, val limitation: String? = null) {
+/**
+ * What Luma may do over Bluetooth for one model and revision (GoveeBLEProfile in Swift). The whole-light
+ * 0x02, 0x0D and segmented 0x15 dialects are described in govee-ble-local 1.10's device families and
+ * wire/build.py, and Mezzle/govee-bluetooth's legacy profiles. A model in none of them resolves to null.
+ */
+data class BleProfile(
+    val model: String, val name: String, val features: Set<Feature>, val wholeMask: Int, val dreamViewMemberLimit: Int, val limitation: String? = null,
+    val colorGrammar: ColorGrammar = ColorGrammar.SegmentMask,
+    /** Classic lights whose color subcommand is 0x0D rather than 0x02; these also take [GoveeBle.kelvin]. */
+    val usesColor0D: Boolean = false,
+) {
     enum class Feature { Power, Brightness, Color, VideoMode, HardwareQuery, DreamView }
+    /** How a whole-light color is written: per-segment mask (0x15), or one RGB for the light. */
+    enum class ColorGrammar { SegmentMask, ClassicRGB }
     fun supports(f: Feature) = f in features
+    val supportsKelvin: Boolean get() = supports(Feature.Color) && colorGrammar == ColorGrammar.ClassicRGB && usesColor0D
+
+    /** A whole-light color for this profile, including the revision-dependent subcommand. */
+    fun colorFrame(r: Int, g: Int, b: Int): ByteArray = when {
+        colorGrammar == ColorGrammar.SegmentMask -> GoveeBle.color(r, g, b, wholeMask)
+        usesColor0D -> GoveeBle.frame(0x33, 0x05, 0x0D, r and 255, g and 255, b and 255)
+        else -> GoveeBle.classicColor(r, g, b)
+    }
 
     companion object {
-        private val full = Feature.entries.toSet()
-        fun resolve(model: String, pact: GoveeBle.Pact?): BleProfile? = when (model.uppercase()) {
+        private val full = setOf(Feature.Power, Feature.Brightness, Feature.Color, Feature.VideoMode, Feature.HardwareQuery, Feature.DreamView)
+        private val basic = setOf(Feature.Power, Feature.Brightness, Feature.Color)
+        private val classic = setOf("H6008", "H6009", "H6159", "H6160", "H6163")
+        private val segmented = setOf("H6056", "H6072", "H6076", "H6199", "H619A", "H619B", "H619C", "H619D", "H619E", "H61A0", "H61A1", "H61A2", "H61E1")
+
+        fun resolve(model: String, pact: GoveeBle.Pact?): BleProfile? = when (val sku = model.uppercase()) {
             "H6097" -> if (pact in listOf(GoveeBle.Pact(1, 1), GoveeBle.Pact(2, 1))) BleProfile("H6097", "TV Backlight 3 Lite", full, 0x3FFF, 7)
                 else BleProfile("H6097", "TV Backlight 3 Lite", setOf(Feature.Power, Feature.Brightness), 0x3FFF, 7,
                     if (pact == null) "Revision not advertised yet: power and brightness only." else "Unrecognised revision: power and brightness only.")
             "H6099" -> BleProfile("H6099", "TV Backlight 3 Lite", full, 0x3FFF, 7)
             "H66A0" -> BleProfile("H66A0", "TV Backlight 3 Pro", setOf(Feature.Power, Feature.Brightness, Feature.Color, Feature.DreamView), 0x3FFF, 10)
+            in classic -> {
+                val bulb = sku == "H6008" || sku == "H6009"
+                val revisedStrip = (sku == "H6159" || sku == "H6160") && pact == GoveeBle.Pact(2, 1)
+                BleProfile(sku, "Govee $sku", basic, 0, 0, colorGrammar = ColorGrammar.ClassicRGB, usesColor0D = bulb || revisedStrip)
+            }
+            in segmented -> BleProfile(sku, "Govee $sku", basic, when (sku) { "H6056" -> 0x003F; "H6076" -> 0x007F; "H619A" -> 0x03FF; else -> 0x7FFF }, 0)
             else -> null
         }
     }

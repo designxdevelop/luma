@@ -60,6 +60,34 @@ object LanPacket {
         put("colorTemInKelvin", kelvin)
     })
 
+    // ---- Per-LED streaming (`razer`) and raw Bluetooth frames over Wi-Fi (`ptReal`), same bytes as GoveeLAN.swift ----
+
+    private fun b64(bytes: ByteArray) = java.util.Base64.getEncoder().encodeToString(bytes)
+
+    /** `BB 00 01 B1 01 0A`: the strip takes per-LED frames until disabled. */
+    fun razerEnable() = envelope("razer", buildJsonObject { put("pt", "uwABsQEK") })
+    /** `BB 00 01 B1 00 0B`: back to the light's own mode. */
+    fun razerDisable() = envelope("razer", buildJsonObject { put("pt", "uwABsQAL") })
+
+    /** `BB <lenHi> <lenLo> B0 01 <count> (R G B)* <xor>`, length counting the bytes after `B0`. */
+    fun razerPayload(colors: List<Int>): ByteArray {
+        if (colors.size !in 1..100 || colors.any { it !in 0..0xFFFFFF }) throw LumaException("A Razer frame requires 1–100 RGB colors.")
+        val length = 2 + 3 * colors.size
+        val bytes = ByteArray(7 + 3 * colors.size)
+        bytes[0] = 0xBB.toByte(); bytes[1] = (length shr 8).toByte(); bytes[2] = length.toByte(); bytes[3] = 0xB0.toByte(); bytes[4] = 1; bytes[5] = colors.size.toByte()
+        colors.forEachIndexed { i, c -> bytes[6 + 3 * i] = (c shr 16).toByte(); bytes[7 + 3 * i] = (c shr 8).toByte(); bytes[8 + 3 * i] = c.toByte() }
+        bytes[bytes.size - 1] = GoveeBle.checksum(bytes, bytes.size - 1)
+        return bytes
+    }
+
+    fun razerFrame(colors: List<Int>): ByteArray = envelope("razer", buildJsonObject { put("pt", b64(razerPayload(colors))) })
+
+    /** Complete 20-byte Bluetooth frames, relayed by the light's Wi-Fi module. */
+    fun ptReal(frames: List<ByteArray>): ByteArray {
+        if (frames.isEmpty() || !frames.all(GoveeBle::isValidFrame)) throw LumaException("ptReal requires complete 20-byte frames with valid checksums.")
+        return envelope("ptReal", buildJsonObject { put("command", kotlinx.serialization.json.JsonArray(frames.map { kotlinx.serialization.json.JsonPrimitive(b64(it)) })) })
+    }
+
     fun parse(data: ByteArray, sourceIP: String): Received {
         if (data.size > 8192 || !isUnicastIPv4(sourceIP)) throw LumaException("Invalid LAN datagram.")
         val root = runCatching { LumaJson.parseToJsonElement(data.decodeToString()) }.getOrNull() ?: throw LumaException("Invalid LAN envelope.")
@@ -96,18 +124,52 @@ object LanPacket {
     }
 }
 
+/** Round-trip times per address: a probe is timed from its first unanswered send to the next reply from that address. */
+class RttTracker {
+    private val sentAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val rtt = java.util.concurrent.ConcurrentHashMap<String, Double>()
+
+    /** A newer probe replaces one unanswered for over a second (lost), not one still in flight. */
+    fun sent(ip: String, nanos: Long) { sentAt.merge(ip, nanos) { old, new -> if (new - old > 1_000_000_000L) new else old } }
+
+    /** Milliseconds for this reply, or null when nothing was waiting; [fallbackSentAt] times replies to a multicast scan. */
+    fun received(ip: String, nanos: Long, fallbackSentAt: Long? = null): Double? {
+        val start = sentAt.remove(ip) ?: fallbackSentAt ?: return null
+        val ms = Math.round((nanos - start) / 100_000.0) / 10.0
+        if (ms < 0 || ms > 5_000) return null
+        rtt[ip] = ms
+        return ms
+    }
+
+    operator fun get(ip: String): Double? = rtt[ip]
+    val rttByIP: Map<String, Double> get() = HashMap(rtt)
+    val medianRTTMs: Double? get() {
+        val v = rtt.values.sorted()
+        return if (v.isEmpty()) null else (v[(v.size - 1) / 2] + v[v.size / 2]) / 2
+    }
+    fun clear() { sentAt.clear(); rtt.clear() }
+}
+
 /**
- * UDP transport. A successful send is not a device acknowledgment. The caller holds the
- * Wi-Fi multicast lock; Android drops multicast replies without it.
+ * UDP transport. A successful send is not a device acknowledgment; [controlConfirmed] waits for
+ * the light to answer. The caller holds the Wi-Fi multicast lock; Android drops multicast replies without it.
  */
 class GoveeLan(private val onDevice: (LightDevice) -> Unit, private val onError: (String) -> Unit) {
     private var socket: MulticastSocket? = null
     private val knownByIP = java.util.concurrent.ConcurrentHashMap<String, LightDevice>()
+    private val rtt = RttTracker()
+    private val heardAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val statusWaiters = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<LanPacket.Status>>()
+    @Volatile private var scanSentAt: Long? = null
+
+    val rttByIP: Map<String, Double> get() = rtt.rttByIP
+    val medianRTTMs: Double? get() = rtt.medianRTTMs
 
     @Synchronized fun start() {
         if (socket != null) return
         val s = MulticastSocket(null as java.net.SocketAddress?).apply {
             reuseAddress = true
+            broadcast = true
             bind(InetSocketAddress(LanPacket.LISTEN_PORT))
             @Suppress("DEPRECATION") joinGroup(InetAddress.getByName(LanPacket.MULTICAST))
             timeToLive = 1
@@ -116,30 +178,98 @@ class GoveeLan(private val onDevice: (LightDevice) -> Unit, private val onError:
         thread(name = "luma-lan", isDaemon = true) { receive(s) }
     }
 
-    fun discover() = send(LanPacket.scan(), LanPacket.MULTICAST, LanPacket.SCAN_PORT)
+    /**
+     * One scan, three ways: straight to every address that answered before (a 5–15 ms reconnect even
+     * when the router drops multicast), to the multicast group, and to each interface's broadcast address.
+     * Fails only when nothing could be sent.
+     */
+    fun discover(knownIPs: Collection<String> = emptyList()) {
+        val broadcasts = interfaceBroadcasts() + "255.255.255.255"
+        val peers = knownIPs.filter(LanPacket::isUnicastIPv4).toSortedSet() - broadcasts
+        val packet = LanPacket.scan()
+        var sent = false
+        var lastError: Exception? = null
+        scanSentAt = System.nanoTime()
+        for (ip in peers + LanPacket.MULTICAST + broadcasts.sorted()) {
+            // One unreachable interface or peer never breaks discovery.
+            try { send(packet, ip, LanPacket.SCAN_PORT); if (ip in peers) rtt.sent(ip, System.nanoTime()); sent = true } catch (e: Exception) { lastError = e }
+        }
+        if (!sent) lastError?.let { throw it }
+    }
+
+    /** True when every address has answered since [sinceNanos]. */
+    fun heardFromAll(ips: Collection<String>, sinceNanos: Long): Boolean = ips.all { (heardAt[it] ?: Long.MIN_VALUE) >= sinceNanos }
+
+    /** A cached light, so a reply from its address keeps its name, room and capabilities. */
+    fun registerKnown(device: LightDevice) { device.ip?.takeIf(LanPacket::isUnicastIPv4)?.let { knownByIP[it] = device } }
 
     fun requestStatus(device: LightDevice) {
         val ip = device.ip?.takeIf(LanPacket::isUnicastIPv4) ?: throw LumaException("This light has no valid LAN address.")
         knownByIP[ip] = device
         send(LanPacket.devStatus(), ip, LanPacket.CONTROL_PORT)
+        rtt.sent(ip, System.nanoTime())
     }
 
-    fun control(device: LightDevice, command: CapabilityCommand) {
+    fun control(device: LightDevice, command: CapabilityCommand) = sendControl(device, LanPacket.control(command))
+
+    /**
+     * Sends the command, asks for status, and waits up to [timeoutMs] for the light to answer.
+     * ponytail: an answer means the light is reachable; its reported state can lag the command by
+     * about a second, so the state isn't compared. Compare it if a model turns up that answers but ignores commands.
+     */
+    suspend fun controlConfirmed(device: LightDevice, command: CapabilityCommand, timeoutMs: Long = CONFIRM_MS): Boolean {
         val ip = device.ip?.takeIf(LanPacket::isUnicastIPv4) ?: throw LumaException("This light has no discovered LAN address.")
-        val packet = LanPacket.control(command)
+        val waiter = kotlinx.coroutines.CompletableDeferred<LanPacket.Status>()
+        statusWaiters[ip] = waiter
+        try {
+            sendControl(device, LanPacket.control(command))
+            send(LanPacket.devStatus(), ip, LanPacket.CONTROL_PORT)
+            rtt.sent(ip, System.nanoTime())
+            return kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { waiter.await() } != null
+        } finally { statusWaiters.remove(ip, waiter) }
+    }
+
+    /** Per-LED mode on or off. Turn it off when streaming stops, or the strip stays on the last frame. */
+    fun setRazerMode(device: LightDevice, enabled: Boolean) = sendControl(device, if (enabled) LanPacket.razerEnable() else LanPacket.razerDisable())
+    /** One frame of per-LED colors (brightness baked into each color). */
+    fun streamRazer(device: LightDevice, colors: List<Int>) = sendControl(device, LanPacket.razerFrame(colors))
+    /** Raw Bluetooth frames through the light's Wi-Fi module. */
+    fun sendRawFrames(device: LightDevice, frames: List<ByteArray>) = sendControl(device, LanPacket.ptReal(frames))
+
+    private fun sendControl(device: LightDevice, packet: ByteArray) {
+        val ip = device.ip?.takeIf(LanPacket::isUnicastIPv4) ?: throw LumaException("This light has no discovered LAN address.")
         knownByIP[ip] = device
         send(packet, ip, LanPacket.CONTROL_PORT)
     }
 
-    @Synchronized fun stop() { socket?.close(); socket = null; knownByIP.clear() }
+    @Synchronized fun stop() { socket?.close(); socket = null; knownByIP.clear(); rtt.clear(); heardAt.clear(); statusWaiters.clear() }
 
     companion object {
+        /** How long a command waits for the light to answer before it counts as unconfirmed. */
+        const val CONFIRM_MS = 200L
+
         /** One control datagram from a throwaway socket, for runs with no discovery listener (scheduled alarms). */
         fun sendOnce(device: LightDevice, command: CapabilityCommand) {
-            val ip = device.ip?.takeIf(LanPacket::isUnicastIPv4) ?: throw LumaException("This light has no discovered LAN address.")
+            val ip = device.lanAddress?.takeIf(LanPacket::isUnicastIPv4) ?: throw LumaException("This light has no discovered LAN address.")
             val packet = LanPacket.control(command)
             java.net.DatagramSocket().use { it.send(DatagramPacket(packet, packet.size, InetAddress.getByName(ip), LanPacket.CONTROL_PORT)) }
         }
+
+        /** Per-LED mode off, from a throwaway socket: still goes out after the listener has closed (the app is going away). */
+        fun razerOffOnce(device: LightDevice) {
+            val ip = device.lanAddress?.takeIf(LanPacket::isUnicastIPv4) ?: return
+            val packet = LanPacket.razerDisable()
+            java.net.DatagramSocket().use { it.send(DatagramPacket(packet, packet.size, InetAddress.getByName(ip), LanPacket.CONTROL_PORT)) }
+        }
+
+        /** Broadcast addresses of every active non-loopback IPv4 interface. */
+        fun interfaceBroadcasts(): Set<String> = runCatching {
+            java.net.NetworkInterface.getNetworkInterfaces().asSequence()
+                .filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) }
+                .flatMap { it.interfaceAddresses.asSequence() }
+                .mapNotNull { (it.broadcast as? java.net.Inet4Address)?.hostAddress }
+                .toSet()
+        }.getOrDefault(emptySet())
     }
 
     private fun send(data: ByteArray, ip: String, port: Int) {
@@ -160,19 +290,25 @@ class GoveeLan(private val onDevice: (LightDevice) -> Unit, private val onError:
             if (packet.length !in 1..8192) continue
             val ip = packet.address.hostAddress ?: continue
             val received = runCatching { LanPacket.parse(packet.data.copyOf(packet.length), ip) }.getOrNull() ?: continue
+            val now = System.nanoTime()
+            heardAt[ip] = now
+            // Only a discovery reply may be timed from the shared scan; a status reply needs its own probe.
+            rtt.received(ip, now, scanSentAt.takeIf { received is LanPacket.Received.Discovery })
+            val ms = rtt[ip]
             when (received) {
                 is LanPacket.Received.Discovery -> {
                     val known = knownByIP[ip]?.takeIf { it.id.equals(received.device.id, ignoreCase = true) }
-                    val light = (known ?: received.device).copy(ip = ip, online = true, lastSeen = System.currentTimeMillis())
+                    val light = (known ?: received.device).copy(ip = ip, lastKnownIP = ip, online = true, lastSeen = System.currentTimeMillis(), lanRTTMs = ms)
                     knownByIP[ip] = light
                     onDevice(light)
                     // Discovery alone carries no state; ask for it separately.
-                    runCatching { send(LanPacket.devStatus(), ip, LanPacket.CONTROL_PORT) }.onFailure { onError(it.message ?: "LAN error") }
+                    runCatching { send(LanPacket.devStatus(), ip, LanPacket.CONTROL_PORT); rtt.sent(ip, System.nanoTime()) }.onFailure { onError(it.message ?: "LAN error") }
                 }
                 is LanPacket.Received.DevStatus -> {
                     val st = received.status
+                    statusWaiters.remove(ip)?.complete(st)
                     val light = knownByIP[ip]?.copy(power = st.power, brightness = st.brightness, rgb = st.rgb, colorTemperature = st.kelvin,
-                        online = true, lastSeen = System.currentTimeMillis()) ?: continue
+                        ip = ip, lastKnownIP = ip, online = true, lastSeen = System.currentTimeMillis(), lanRTTMs = ms) ?: continue
                     knownByIP[ip] = light
                     onDevice(light)
                 }
@@ -180,4 +316,3 @@ class GoveeLan(private val onDevice: (LightDevice) -> Unit, private val onError:
         }
     }
 }
-

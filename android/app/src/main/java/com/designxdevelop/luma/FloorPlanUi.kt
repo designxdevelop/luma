@@ -60,6 +60,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.designxdevelop.luma.core.FloorPlan
+import com.designxdevelop.luma.core.GradientDirection
+import com.designxdevelop.luma.core.GradientPreset
+import com.designxdevelop.luma.core.SpatialGradient
 import com.designxdevelop.luma.core.LightDevice
 import com.designxdevelop.luma.core.LumaException
 import com.designxdevelop.luma.core.LumaJson
@@ -130,6 +133,8 @@ fun FloorPlanView(store: HomeStore, onOpenLight: (String) -> Unit) {
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var direction by remember { mutableStateOf(GradientDirection.Horizontal) }
+    var reverse by remember { mutableStateOf(false) }
     val plans = store.floorPlans
     val plan = plans.firstOrNull { it.id == selected } ?: plans.firstOrNull()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -173,6 +178,16 @@ fun FloorPlanView(store: HomeStore, onOpenLight: (String) -> Unit) {
             val h = constraints.maxHeight.toFloat()
             val pinPx = with(LocalDensity.current) { 44.dp.toPx() }
             Image(bitmap, "Floor plan ${plan.name}", Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat() / bitmap.height))
+            // Glow pools: each lit light spills its color onto the plan, wider the brighter it is.
+            val pools = plan.pins.mapNotNull { pin -> store.devices.firstOrNull { it.id == pin.deviceID }?.takeIf { it.isLit }?.let { pin to it } }
+            androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+                pools.forEach { (pin, d) ->
+                    val center = androidx.compose.ui.geometry.Offset((pin.x * size.width).toFloat(), (pin.y * size.height).toFloat())
+                    val radius = pinPx * SpatialGradient.glowRadius(d.brightness).toFloat()
+                    val colors = lookColors(d)
+                    drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(colors[colors.size / 2].copy(alpha = 0.55f), colors.first().copy(alpha = 0.22f), Color.Transparent), center, radius), radius, center)
+                }
+            }
             plan.pins.forEach { pin ->
                 val d = store.devices.firstOrNull { it.id == pin.deviceID }
                 var drag by remember(pin) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
@@ -184,6 +199,20 @@ fun FloorPlanView(store: HomeStore, onOpenLight: (String) -> Unit) {
                     } else Modifier.combinedClickable(onClick = { d?.let(store::togglePower) }, onLongClick = { d?.let { onOpenLight(it.id) } }))
                     .semantics { contentDescription = d?.let { "${it.displayName}, ${statusLine(it)}" } ?: "Light not found" }) { Pin(d) }
             }
+        }
+        if (!editing && plan.pins.isNotEmpty()) {
+            Text("Paint a gradient across this floor", style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GradientPreset.entries.forEach { preset ->
+                    AssistChip({ store.paintGradient(plan, preset.colors, direction, reverse) }, { Text(preset.title) },
+                        leadingIcon = { Box(Modifier.size(18.dp).background(androidx.compose.ui.graphics.Brush.horizontalGradient(preset.colors.map(::rgbColor)), CircleShape)) })
+                }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GradientDirection.entries.forEach { d -> FilterChip(direction == d, { direction = d }, { Text(d.title) }) }
+                FilterChip(reverse, { reverse = !reverse }, { Text("Reversed") })
+            }
+            Text("One tap recolors the color lights that are on, by where they sit on the plan. Lights that are off stay off.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (editing) {
             val placed = plans.flatMap { p -> p.pins.map { it.deviceID } }.toSet()

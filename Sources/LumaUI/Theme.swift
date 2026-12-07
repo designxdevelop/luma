@@ -448,7 +448,11 @@ struct BrightnessBar: View {
             .shadow(color: device.isLit ? device.displayColor.opacity(0.3 * Double(value) / 100) : .clear, radius: 16, y: 5)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { draft = brightnessPercent(atX: $0.location.x, width: proxy.size.width) }
+                .onChanged {
+                    let next = brightnessPercent(atX: $0.location.x, width: proxy.size.width)
+                    draft = next
+                    store.streamManualBrightness(next, to: device.id)
+                }
                 .onEnded { _ in if let draft { request(draft) }; draft = nil },
                 including: enabled ? .all : .none)
         }

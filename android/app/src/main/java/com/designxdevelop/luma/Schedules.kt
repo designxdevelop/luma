@@ -18,6 +18,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -118,20 +121,28 @@ class ScheduleReceiver : BroadcastReceiver() {
 
 /** Sends scene steps with no UI: LAN for basic controls when the light has an address, cloud otherwise. */
 object HeadlessScene {
-    /** Returns how many steps weren't sent: a missing light, a refused command, no API key for a cloud step, or a send error. */
+    /**
+     * Returns how many steps weren't sent: a missing light, a refused command, no API key for a cloud step, or a send error.
+     * Steps with no delay between them go out as a wave: different lights at the same time, one light's steps in order.
+     */
     suspend fun run(steps: List<com.designxdevelop.luma.core.SceneStep>, devices: List<LightDevice>, cloud: GoveeCloud?): Int {
         var failed = 0
-        for (step in steps) {
-            delay(step.delayMilliseconds.toLong())
-            try {
-                val device = devices.firstOrNull { it.id == step.deviceID } ?: throw LumaException("Light not found.")
-                CommandValidation.validate(step.command, device)
-                if (device.ip != null && step.command.instance in LightDevice.LAN_INSTANCES) GoveeLan.sendOnce(device, step.command)
-                else (cloud ?: throw LumaException("No Govee API key.")).control(device, step.command)
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { failed++ }
+        for (wave in com.designxdevelop.luma.core.SceneWaves.plan(steps)) {
+            delay(wave.delayMilliseconds.toLong())
+            failed += coroutineScope {
+                wave.lanes.map { lane -> async(Dispatchers.IO) { lane.count { !send(it, devices, cloud) } } }.awaitAll().sum()
+            }
         }
         return failed
     }
+
+    private suspend fun send(step: com.designxdevelop.luma.core.SceneStep, devices: List<LightDevice>, cloud: GoveeCloud?): Boolean = try {
+        val device = devices.firstOrNull { it.id == step.deviceID } ?: throw LumaException("Light not found.")
+        CommandValidation.validate(step.command, device)
+        if (device.lanAddress != null && step.command.instance in LightDevice.LAN_INSTANCES) GoveeLan.sendOnce(device, step.command)
+        else (cloud ?: throw LumaException("No Govee API key.")).control(device, step.command)
+        true
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
 }
 
 /** `home.json` access shared by the app and the alarm receiver. */

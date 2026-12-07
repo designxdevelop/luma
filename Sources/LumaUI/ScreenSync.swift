@@ -71,6 +71,8 @@ protocol ScreenCaptureSession: AnyObject {
     var settings: ScreenSyncSettings { didSet { mixer.settings = settings; save() } }
     /// Lights the user included, and the screen region each follows. Persisted.
     private(set) var regions: [String: ScreenRegion]
+    /// Included lights streamed as multi-zone per-LED Razer frames over LAN. Persisted.
+    private(set) var multiZoneIDs: Set<String> = []
     /// Included lights sitting out this session, with the reason. Not persisted.
     private(set) var excluded: [String: String] = [:]
     /// Last color streamed to each light. A preview only: never confirmed state.
@@ -110,6 +112,8 @@ protocol ScreenCaptureSession: AnyObject {
     @ObservationIgnored private let origin = ContinuousClock.now
     @ObservationIgnored private var observers: [(NotificationCenter, any NSObjectProtocol)] = []
     @ObservationIgnored private var latestCapture: ContinuousClock.Instant?
+    @ObservationIgnored private var latestGrid: ScreenGrid?
+    @ObservationIgnored private var razerLastSent: [String: Double] = [:]
     @ObservationIgnored private var frameTickPending = false
     @ObservationIgnored private var latency = ProcessInfo.processInfo.environment["LUMA_LATENCY_LOG"] == "1" ? LatencyLog() : nil
 
@@ -122,6 +126,7 @@ protocol ScreenCaptureSession: AnyObject {
         mixer = ScreenSyncMixer(settings: settings)
         let raw = defaults?.dictionary(forKey: "screenSync.regions") as? [String: String] ?? [:]
         regions = raw.compactMapValues(ScreenRegion.init(rawValue:))
+        multiZoneIDs = Set(defaults?.stringArray(forKey: "screenSync.multiZone") ?? [])
         let audio = Self.audioPreferences(defaults)
         mode = audio.0; audioOptions = audio.1
     }
@@ -290,6 +295,7 @@ protocol ScreenCaptureSession: AnyObject {
         var restored: [LightDevice] = []
         for (id, saved) in snapshots where regions[id] != nil && excluded[id] == nil && preview[id] != nil {
             guard let device = store?.home.devices.first(where: { $0.id == id }) else { continue }
+            if multiZoneIDs.contains(id) { store?.setRazerMode(id, enabled: false) }
             let commands = Self.restoreCommands(saved)
             guard !commands.isEmpty else { continue }
             do { try restore(device, commands); restored.append(device) }
@@ -321,6 +327,10 @@ protocol ScreenCaptureSession: AnyObject {
         phase = .idle; source = nil; pauseReason = nil
         excluded.removeAll(); preview.removeAll(); regionPreview = nil; snapshots = [:]
         mixer.reset()
+        latestGrid = nil; razerLastSent.removeAll()
+        if let store {
+            for id in multiZoneIDs { store.setRazerMode(id, enabled: false) }
+        }
         #if os(macOS)
         ScreenSourcePicker.shared.deactivate()
         #endif
@@ -371,6 +381,7 @@ protocol ScreenCaptureSession: AnyObject {
         settings = defaults?.data(forKey: "screenSync.settings").flatMap { try? JSONDecoder().decode(ScreenSyncSettings.self, from: $0) }?.clamped() ?? ScreenSyncSettings()
         let raw = defaults?.dictionary(forKey: "screenSync.regions") as? [String: String] ?? [:]
         regions = raw.compactMapValues(ScreenRegion.init(rawValue:))
+        multiZoneIDs = Set(defaults?.stringArray(forKey: "screenSync.multiZone") ?? [])
         let audio = Self.audioPreferences(defaults)
         mode = audio.0; audioOptions = audio.1
         self.defaults = defaults
@@ -421,6 +432,7 @@ protocol ScreenCaptureSession: AnyObject {
         guard g == generation, phase == .starting || phase == .running else { return }
         // Region colors use the current settings, so depth and vivid apply from the next frame.
         let colors = grid.colors(depth: settings.edgeDepth, vivid: settings.vivid)
+        latestGrid = grid
         mixer.ingest(colors)
         latestCapture = capturedAt
         noteBlack(colors[.full])
@@ -512,19 +524,39 @@ protocol ScreenCaptureSession: AnyObject {
 
     func tick(now: Double) {
         guard phase == .running, let store else { return }
+        let streaming = streamingLights
+        let razerLights = streaming.filter { multiZoneIDs.contains($0.key) }
+        let wholeLights = streaming.filter { !multiZoneIDs.contains($0.key) }
         let updates: [StreamUpdate]
         if source?.isAudio == true {
             if let last = lastLevelsAt, now - last > Self.signalTimeout {
                 audioLevels = nil
                 stepAudio(Self.silence, now: now)
             }
-            let lights = streamingLights
-            updates = mixer.tick(now: now, targets: audioTargets.filter { lights[$0.key] != nil })
+            updates = mixer.tick(now: now, targets: audioTargets.filter { wholeLights[$0.key] != nil })
         } else {
-            updates = mixer.tick(now: now, lights: streamingLights)
+            updates = mixer.tick(now: now, lights: wholeLights)
         }
         if regionPreview != mixer.smoothed { regionPreview = mixer.smoothed }
         if stats.superseded != mixer.superseded - supersededBase { stats.superseded = mixer.superseded - supersededBase }
+        let minInterval = 1.0 / max(1.0, settings.updateHz)
+        for (id, region) in razerLights {
+            guard let device = store.home.devices.first(where: { $0.id == id }),
+                  device.ip != nil, !device.isDemo else { continue }
+            if let last = razerLastSent[id], now - last < minInterval { continue }
+            let colors: [Int]
+            if source?.isAudio == true, let levels = audioLevels {
+                colors = AudioReactive.spectrumStrip(levels, count: 16, brightnessCap: settings.brightnessCap)
+            } else if let grid = latestGrid {
+                colors = grid.sampleStrip(along: region, count: 16, depth: settings.edgeDepth, vivid: settings.vivid,
+                                          brightnessCap: settings.brightnessCap, saturation: settings.saturation)
+            } else { continue }
+            guard !colors.isEmpty else { continue }
+            razerLastSent[id] = now
+            store.streamRazerToLight(id, colors: colors)
+            preview[id] = LightTarget(rgb: colors[colors.count / 2], brightness: max(1, min(100, Int(settings.brightnessCap.rounded()))))
+            stats.sent += 1
+        }
         for update in updates {
             guard let device = store.home.devices.first(where: { $0.id == update.deviceID }) else { continue }
             do {
@@ -559,6 +591,15 @@ protocol ScreenCaptureSession: AnyObject {
         regions[id] = region; mixer.forget(id); save()
     }
 
+    func setMultiZone(_ enabled: Bool, for id: String) {
+        if enabled { multiZoneIDs.insert(id) }
+        else {
+            multiZoneIDs.remove(id); razerLastSent.removeValue(forKey: id)
+            store?.setRazerMode(id, enabled: false)
+        }
+        mixer.forget(id); save()
+    }
+
     func ownershipIssue(for id: String) -> String? {
         store?.hasOrdinaryControl(for: id) == true ? "Waiting for manual control to finish" : nil
     }
@@ -575,6 +616,7 @@ protocol ScreenCaptureSession: AnyObject {
     func yield(_ id: String) {
         guard isActive, regions[id] != nil, excluded[id] == nil else { return }
         excluded[id] = "Paused for manual control"
+        if multiZoneIDs.contains(id) { store?.setRazerMode(id, enabled: false) }
         preview[id] = nil
         mixer.forget(id)
     }
@@ -620,6 +662,7 @@ protocol ScreenCaptureSession: AnyObject {
         guard let defaults, store?.demo != true else { return }
         if let data = try? JSONEncoder().encode(settings) { defaults.set(data, forKey: "screenSync.settings") }
         defaults.set(regions.mapValues(\.rawValue), forKey: "screenSync.regions")
+        defaults.set(Array(multiZoneIDs).sorted(), forKey: "screenSync.multiZone")
         defaults.set(mode.rawValue, forKey: "screenSync.mode")
         if let data = try? JSONEncoder().encode(audioOptions) { defaults.set(data, forKey: "audioSync.options") }
     }

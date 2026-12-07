@@ -56,6 +56,12 @@ public struct LightDevice: Codable, Sendable, Identifiable, Equatable {
     public var deviceType: String?
     public var room: String
     public var ip: String?
+    public var lastKnownIP: String?
+    public var lanRTTMs: Double?
+    public var razerCapable: Bool?
+    public var supportsMultiZoneLAN: Bool {
+        ip != nil && (razerCapable == true || capabilities.contains { $0.instance == "segmentedColorRgb" })
+    }
     public var capabilities: [Capability]
     public var power: Bool?
     public var brightness: Int?
@@ -72,11 +78,13 @@ public struct LightDevice: Codable, Sendable, Identifiable, Equatable {
     public init(id: String, sku: String, name: String, room: String = "Unassigned", ip: String? = nil,
                 capabilities: [Capability] = [], power: Bool? = nil, brightness: Int? = nil, rgb: Int? = nil,
                 colorTemperature: Int? = nil, online: Bool? = nil, lastSeen: Date? = nil, isDemo: Bool = false, customName: String? = nil,
-                dreamView: Bool? = nil, deviceType: String? = nil) {
+                dreamView: Bool? = nil, deviceType: String? = nil, lastKnownIP: String? = nil,
+                lanRTTMs: Double? = nil, razerCapable: Bool? = nil) {
         self.id = id; self.sku = sku; self.name = name; self.room = room; self.ip = ip
         self.capabilities = capabilities; self.power = power; self.brightness = brightness
         self.rgb = rgb; self.colorTemperature = colorTemperature; self.online = online
         self.lastSeen = lastSeen; self.isDemo = isDemo; self.customName = customName; self.dreamView = dreamView
+        self.lastKnownIP = lastKnownIP; self.lanRTTMs = lanRTTMs; self.razerCapable = razerCapable
         self.deviceType = deviceType
     }
     public func supports(_ instance: String) -> Bool { ip != nil && ["powerSwitch", "brightness", "colorRgb", "colorTemperatureK"].contains(instance) || capabilities.contains { $0.instance == instance } }

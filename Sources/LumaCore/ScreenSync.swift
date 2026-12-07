@@ -104,16 +104,52 @@ public struct ScreenGrid: Equatable, Sendable {
     }
 
     public func color(_ region: ScreenRegion, depth: Double, vivid: Bool) -> LinearColor {
-        let r = region.rect(depth: depth)
-        var s = [Double](repeating: 0, count: Self.valuesPerCell)
-        for y in Self.span(r.y0, r.y1, rows) {
-            for x in Self.span(r.x0, r.x1, columns) {
-                let o = (y * columns + x) * Self.valuesPerCell
-                for i in 0..<Self.valuesPerCell { s[i] += cells[o + i] }
+        let rect = region.rect(depth: depth)
+        let xs = Self.span(rect.x0, rect.x1, columns), ys = Self.span(rect.y0, rect.y1, rows)
+        return average(x: Double(xs.lowerBound)..<Double(xs.upperBound),
+                       y: Double(ys.lowerBound)..<Double(ys.upperBound), vivid: vivid)
+    }
+
+    /// LEDs follow the selected region left-to-right, or top-to-bottom on vertical edges.
+    /// The resulting wire RGB includes brightness, so zones can dim independently.
+    public func sampleStrip(along region: ScreenRegion, count: Int, depth: Double, vivid: Bool,
+                            brightnessCap: Double, saturation: Double) -> [Int] {
+        let n = min(100, max(0, count))
+        let box = region.rect(depth: depth.isFinite ? min(1, max(0, depth)) : ScreenSyncSettings().edgeDepth)
+        let xs = Self.span(box.x0, box.x1, columns), ys = Self.span(box.y0, box.y1, rows)
+        let vertical: Bool = switch region {
+        case .left, .right, .edgeLeft, .edgeRight, .edgeLeftUpper, .edgeLeftLower, .edgeRightUpper, .edgeRightLower: true
+        default: false
+        }
+        return (0..<n).map { index in
+            func range(_ cells: Range<Int>, divide: Bool) -> Range<Double> {
+                let start = Double(cells.lowerBound)
+                if !divide { return start..<Double(cells.upperBound) }
+                let width = Double(cells.count)
+                return (start + width * Double(index) / Double(n))..<(start + width * Double(index + 1) / Double(n))
+            }
+            let color = average(x: range(xs, divide: !vertical), y: range(ys, divide: vertical), vivid: vivid)
+            guard color != .black, brightnessCap > 0 else { return 0 }
+            let target = ScreenColorMath.target(color, brightnessCap: brightnessCap, saturation: saturation)
+            return SpatialGradient.scaled(target.rgb, by: Double(target.brightness) / 100)
+        }
+    }
+
+    /// Fractional coverage keeps the two ends equally represented even with more LEDs than grid cells.
+    private func average(x xs: Range<Double>, y ys: Range<Double>, vivid: Bool) -> LinearColor {
+        var count = 0.0, red = 0.0, green = 0.0, blue = 0.0
+        for y in Int(ys.lowerBound)..<Int(ceil(ys.upperBound)) {
+            let height = min(ys.upperBound, Double(y + 1)) - max(ys.lowerBound, Double(y))
+            for x in Int(xs.lowerBound)..<Int(ceil(xs.upperBound)) {
+                let area = height * (min(xs.upperBound, Double(x + 1)) - max(xs.lowerBound, Double(x)))
+                let base = (y * columns + x) * Self.valuesPerCell + (vivid ? 4 : 0)
+                count += cells[base] * area
+                red += cells[base + 1] * area
+                green += cells[base + 2] * area
+                blue += cells[base + 3] * area
             }
         }
-        let (n, base) = vivid ? (s[4], 5) : (s[0], 1)
-        return n > 0 ? LinearColor(s[base] / n, s[base + 1] / n, s[base + 2] / n) : .black
+        return count > 0 ? LinearColor(red / count, green / count, blue / count) : .black
     }
 
     public func colors(depth: Double = ScreenSyncSettings().edgeDepth, vivid: Bool = false) -> RegionColors {

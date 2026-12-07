@@ -275,6 +275,11 @@ struct ScreenSyncView: View {
                 .pickerStyle(.menu).labelsHidden().frame(width: compactSpacing(190, 120)).disabled(region == nil)
                 .accessibilityLabel("Screen region for \(device.name)")
                 }
+                if region != nil && (device.razerCapable == true || device.supportsMultiZoneLAN) {
+                    Toggle("Per-LED", isOn: Binding(get: { sync.multiZoneIDs.contains(device.id) }, set: { sync.setMultiZone($0, for: device.id) }))
+                        .toggleStyle(.button).controlSize(.small)
+                        .accessibilityLabel("Per-LED Razer strip sync for \(device.name)")
+                }
                 Toggle(isOn: Binding(get: { region != nil }, set: { sync.setIncluded($0, for: device.id) })) {
                     #if os(macOS)
                     Text("Include")

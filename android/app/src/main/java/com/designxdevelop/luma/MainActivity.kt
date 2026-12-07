@@ -197,12 +197,51 @@ fun SettingRow(title: String, detail: String? = null, trailing: @Composable () -
     }
 }
 
+/** Speed, measured: how fast lights answer on Wi-Fi, how the last command went, and how much stays local. */
+@Composable
+private fun PerformanceSection(store: HomeStore) {
+    // The cloud's counters aren't Compose state; half a second is fresh enough for a status line.
+    val busy by androidx.compose.runtime.produceState(0 to 0) { while (true) { value = store.cloudInFlight to store.cloudQueued; kotlinx.coroutines.delay(500) } }
+    @Composable fun Stat(value: String, label: String, modifier: Modifier) = Column(modifier) {
+        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    fun ms(v: Double?) = v?.let { if (it < 10) "%.1f ms".format(it) else "%.0f ms".format(it) } ?: "—"
+    Section("Performance & speed") {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Stat(ms(store.lanMedianRTTMs), "Wi-Fi response (median)", Modifier.weight(1f))
+            Stat(ms(store.lastCommandLatencyMs), "Last command", Modifier.weight(1f))
+        }
+        val local = store.lanCommandCount
+        val cloud = store.cloudCommandCount
+        if (local + cloud > 0) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(8.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (local > 0) Spacer(Modifier.weight(local.toFloat()).height(8.dp).background(MaterialTheme.colorScheme.secondary, androidx.compose.foundation.shape.CircleShape))
+            if (cloud > 0) Spacer(Modifier.weight(cloud.toFloat()).height(8.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f), androidx.compose.foundation.shape.CircleShape))
+        }
+        SettingRow("Local $local · Cloud $cloud", when {
+            local + cloud == 0 -> "Commands sent this session. Local ones go straight to the light over Wi-Fi."
+            store.cloudFallbackCount > 0 -> "${store.cloudFallbackCount} went through the cloud because the light didn't answer on Wi-Fi."
+            else -> "Commands sent this session."
+        })
+        SettingRow("Govee cloud", when {
+            store.demo -> "Not used in the demo home"
+            !store.hasKey -> "No key: local control only"
+            !store.cloudConnected -> "Connecting…"
+            busy.first + busy.second == 0 -> "Connected · idle"
+            else -> "Connected · ${busy.first} in flight, ${busy.second} waiting"
+        })
+        SettingRow("Turbo Rescan", "Reopens the local connection and asks every known light directly.") { if (!store.demo) TextButton(store::turboRescan) { Text("Rescan") } }
+    }
+}
+
 @Composable
 private fun SettingsScreen(store: HomeStore, modifier: Modifier) {
     var keyDialog by remember { mutableStateOf(false) }
     var pairDialog by remember { mutableStateOf(false) }
     var syncScreen by remember { mutableStateOf(false) }
     var bluetoothScreen by remember { mutableStateOf(false) }
+    var effectsScreen by remember { mutableStateOf(false) }
+    var daylightScreen by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(store::exportBackup) }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(store::importBackup) }
@@ -226,6 +265,15 @@ private fun SettingsScreen(store: HomeStore, modifier: Modifier) {
                 }
             }
         }
+        item {
+            Section("Studio") {
+                val fx = store.effects
+                SettingRow("Live Effects", if (fx.running) "${fx.config.preset.title} is running on ${fx.ids.size} ${if (fx.ids.size == 1) "light" else "lights"}" else "Aurora, Fireplace, Thunderstorm and more, animated over Wi-Fi.") { TextButton({ effectsScreen = true }) { Text("Open") } }
+                val day = store.circadian.settings
+                SettingRow("Adaptive Daylight", if (day.enabled) "On · ${day.rooms.size} ${if (day.rooms.size == 1) "room follows" else "rooms follow"} the sun" else "White light that follows the sun through the day.") { TextButton({ daylightScreen = true }) { Text("Open") } }
+            }
+        }
+        item { PerformanceSection(store) }
         item {
             Section("Sync & Bluetooth") {
                 SettingRow("Sync lights to a TV or music", "Camera, or microphone. Uses lights on this Wi-Fi.") { TextButton({ syncScreen = true }) { Text("Open") } }
@@ -272,6 +320,8 @@ private fun SettingsScreen(store: HomeStore, modifier: Modifier) {
         }
     }
     if (syncScreen) SyncScreen(store) { syncScreen = false }
+    if (effectsScreen) LiveEffectsScreen(store) { effectsScreen = false }
+    if (daylightScreen) CircadianScreen(store) { daylightScreen = false }
     if (bluetoothScreen) BluetoothScreen { bluetoothScreen = false }
     if (pairDialog) {
         var code by remember { mutableStateOf("") }

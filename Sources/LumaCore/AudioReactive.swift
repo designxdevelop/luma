@@ -71,6 +71,19 @@ public enum AudioReactive {
         return (r << 16) | (g << 8) | b
     }
 
+    /// Interpolates the eight measured bands across the strip. Silence produces black.
+    public static func spectrumStrip(_ levels: AudioLevels, count: Int, brightnessCap: Double) -> [Int] {
+        let n = min(100, max(0, count))
+        let cap = clamp01(brightnessCap / 100)
+        return (0..<n).map { index in
+            let position = n == 1 ? 0.5 : Double(index) / Double(n - 1)
+            let band = position * Double(AudioLevels.bandCount - 1)
+            let lo = Int(band), hi = min(lo + 1, AudioLevels.bandCount - 1)
+            let energy = levels.bands[lo] + (levels.bands[hi] - levels.bands[lo]) * (band - Double(lo))
+            return SpatialGradient.scaled(hueToRGB(position * hueSpan), by: energy * cap)
+        }
+    }
+
     /// floor…cap in whole percents, both ≥ 1.
     public static func brightnessRange(cap brightnessCap: Double) -> ClosedRange<Int> {
         let cap = max(1, min(100, Int((brightnessCap.isFinite ? brightnessCap : 1).rounded())))

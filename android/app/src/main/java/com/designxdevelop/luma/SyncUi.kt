@@ -60,6 +60,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.designxdevelop.luma.core.AudioLevels
 import com.designxdevelop.luma.core.AudioMapper
+import com.designxdevelop.luma.core.AudioReactive
 import com.designxdevelop.luma.core.AudioSpectrum
 import com.designxdevelop.luma.core.AudioStyle
 import com.designxdevelop.luma.core.CapabilityCommand
@@ -135,21 +136,36 @@ fun SyncScreen(store: HomeStore, onClose: () -> Unit) {
     val grid = remember { AtomicReference<ScreenGrid?>(null) }
     val levels = remember { AtomicReference<AudioLevels?>(null) }
     DisposableEffect(Unit) { onDispose { streamer.close() } }
+    // Strips that take per-LED frames get the picture (or the spectrum) along their length. Per-LED mode is
+    // switched on for the run and always off again: on Stop, on a source change, and when this screen closes.
+    var strips by remember { mutableStateOf(emptySet<String>()) }
+    DisposableEffect(running) {
+        val ids = if (running) chosen.keys.filter { id -> store.devices.any { it.id == id && it.supportsMultiZoneLAN && it.streamIssue() == null } } else emptyList()
+        store.razerMode(ids, true)
+        strips = ids.toSet()
+        onDispose { store.razerMode(ids, false); strips = emptySet() }
+    }
     LaunchedEffect(settings) { mixer.settings = settings }
 
     // Tick loop: 10 Hz for pictures, 20 Hz for audio; the mixer's per-light rate cap bounds sends.
-    LaunchedEffect(running, source, style, sensitivity) {
+    LaunchedEffect(running, source, style, sensitivity, strips) {
         if (!running) { mixer.reset(); return@LaunchedEffect }
         val audio = AudioMapper()
         val start = System.nanoTime()
         while (true) {
             val now = (System.nanoTime() - start) / 1e9
-            val lights = chosen.filterKeys { id -> store.devices.any { it.id == id && it.streamIssue() == null } }
+            val all = chosen.filterKeys { id -> store.devices.any { it.id == id && it.streamIssue() == null } }
+            // In Pulse every light beats as one, strips included; Spectrum and pictures go per LED.
+            val perLed = if (source == SyncSource.Microphone && style == AudioStyle.Pulse) emptySet() else strips
+            val lights = all - perLed
+            fun leds(id: String) = store.devices.firstOrNull { it.id == id }?.razerLedCount ?: 0
             when (source) {
                 SyncSource.Camera, SyncSource.Sample -> {
                     val g = if (source == SyncSource.Sample) sampleGrid(now) else grid.get()
                     g?.let { mixer.ingest(it.colors(settings.edgeDepth, settings.vivid)) }
                     streamer.send(mixer.tick(now, lights))
+                    // ponytail: strip frames aren't smoothed between ticks; run them through the mixer per LED if they look jumpy.
+                    if (g != null) all.filterKeys { it in perLed }.forEach { (id, region) -> store.razerFrame(id, g.sampleStrip(region, leds(id), settings.edgeDepth, settings.vivid, settings.brightnessCap)) }
                     delay(100)
                 }
                 SyncSource.Microphone -> {
@@ -157,6 +173,7 @@ fun SyncScreen(store: HomeStore, onClose: () -> Unit) {
                         val ids = lights.keys.sorted()
                         val targets = audio.step(l, ids.size, settings, style, sensitivity, 0.05)
                         streamer.send(mixer.tickTargets(now, ids.zip(targets).toMap()))
+                        all.keys.filter { it in perLed }.forEach { id -> store.razerFrame(id, AudioReactive.spectrumStrip(l, leds(id), settings.brightnessCap)) }
                     }
                     delay(50)
                 }
@@ -187,6 +204,7 @@ fun SyncScreen(store: HomeStore, onClose: () -> Unit) {
                 Text("Lights", style = MaterialTheme.typography.labelLarge)
                 if (store.devices.none { it.isLight }) Text("No lights yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 store.devices.filter { it.isLight }.forEach { d -> SyncLightRow(d, chosen, source) }
+                if (store.devices.any { it.id in chosen && it.supportsMultiZoneLAN }) Text("Per-LED strips follow the picture along their length, and show the spectrum band by band.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (source == SyncSource.Microphone) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AudioStyle.entries.forEach { s -> FilterChip(style == s, { style = s }, { Text(if (s == AudioStyle.Pulse) "Pulse" else "Spectrum") }) }
@@ -220,7 +238,7 @@ private fun SyncLightRow(d: LightDevice, chosen: MutableMap<String, ScreenRegion
         Box(Modifier.size(14.dp).background(lightColor(d), CircleShape))
         Column(Modifier.weight(1f).padding(start = 8.dp)) {
             Text(d.displayName)
-            Text(issue ?: statusLine(d), style = MaterialTheme.typography.bodySmall, color = if (issue != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(issue ?: (statusLine(d) + if (d.supportsMultiZoneLAN) " · per-LED" else ""), style = MaterialTheme.typography.bodySmall, color = if (issue != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (source != SyncSource.Microphone && d.id in chosen && issue == null) Box {
             OutlinedButton({ menu = true }) { Text(chosen[d.id]?.title ?: "Region") }

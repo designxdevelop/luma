@@ -17,6 +17,7 @@ struct DeviceSheet: View {
     @State private var savingLook = false
     @State private var lookName = ""
     @State private var lookMessage: (text: String, isError: Bool)?
+    @State private var showingSleepWake = false
 
     private enum Mode: String { case color = "Color", white = "White" }
     enum Route: Hashable { case effects, name, details }
@@ -82,6 +83,11 @@ struct DeviceSheet: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { saveLook() }
         } message: { Text("Saves this light's current power, brightness, and color.") }
+        .sheet(isPresented: $showingSleepWake) {
+            if let device {
+                SleepWakeSheet(store: store, targetID: "device:\(device.id)", targetTitle: device.name, deviceIDs: [device.id])
+            }
+        }
     }
 
     // MARK: Main page
@@ -106,6 +112,24 @@ struct DeviceSheet: View {
             Card(padding: 0) {
                 VStack(spacing: 0) {
                     row(.effects, icon: "wand.and.stars", title: "Effects", detail: "Govee scenes, music, segments")
+                    Divider().padding(.leading, 60)
+                    Button { showingSleepWake = true } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: "moon.stars").font(.system(size: 15)).foregroundStyle(.primary)
+                                .frame(width: 32, height: 32).background(Color.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Sleep fade & sunrise wake").font(.system(size: 15, weight: .medium)).foregroundStyle(.primary)
+                                let subtitle = store.transitions.active["device:\(device.id)"].map {
+                                    "\($0.plan.kind.rawValue) · \(Int(($0.progress * 100).rounded()))%"
+                                } ?? "Gradual dim-out or dawn warmup"
+                                Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 14).frame(minHeight: 60).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                     Divider().padding(.leading, 60)
                     row(.name, icon: "pencil", title: "Name & room", detail: "Rename it, move it to a room")
                     Divider().padding(.leading, 60)
@@ -253,7 +277,14 @@ struct DeviceSheet: View {
                     }
                 }
                 if let ip = device.ip { LabeledContent("Network address") { Text(ip).font(.system(size: 12, design: .monospaced)).textSelection(.enabled) } }
+                else if let lastIP = device.lastKnownIP { LabeledContent("Last known IP") { Text(lastIP).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary) } }
+                if let rtt = device.lanRTTMs { LabeledContent("LAN ping") { Text(String(format: "%.1f ms", rtt)).monospacedDigit() } }
                 if let seen = device.lastSeen { LabeledContent("Last seen") { Text(seen.formatted(.relative(presentation: .named))) } }
+                Toggle("Per-LED Razer streaming", isOn: Binding(
+                    get: { device.razerCapable ?? device.supportsMultiZoneLAN },
+                    set: { store.setRazerCapable($0, id: device.id) }
+                ))
+                .toggleStyle(.switch).controlSize(.small)
                 LabeledContent("Device ID") {
                     HStack(spacing: 6) {
                         Text(device.id).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
@@ -574,6 +605,7 @@ private struct ColorCard: View {
     private func choose(_ color: Color) {
         send?.cancel()
         guard let rgb = rgbValue(of: color), rgb != device.rgb else { return }
+        store.streamManualRGB(rgb, to: device.id)
         send = Task { try? await Task.sleep(for: .milliseconds(250)); if !Task.isCancelled { store.perform(.rgb(rgb), ids: [device.id]) } }
     }
     private var colorActive: Bool { device.rgb != nil && (device.colorTemperature ?? 0) <= 0 }
@@ -638,7 +670,8 @@ private struct WhiteCard: View {
                         Slider(value: Binding(get: { kelvin }, set: { proposed in
                             let value = clamped((proposed / 50).rounded() * 50)
                             kelvin = value
-                            if !editing { requestKelvin(value) }
+                            if editing { store.streamManualKelvin(Int(value), to: device.id) }
+                            else { requestKelvin(value) }
                         }), in: range) { isEditing in
                             editing = isEditing
                             if !isEditing { requestKelvin(kelvin) }

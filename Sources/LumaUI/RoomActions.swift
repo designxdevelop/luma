@@ -76,6 +76,11 @@ extension HomeStore {
             $0.supports("powerSwitch") ? (.power(on), "") : (nil, "no power control")
         }
     }
+    func togglePower(room: String) async throws -> LightActionReport {
+        let targets = lights(inRoom: room)
+        let turnOn = !targets.contains { $0.online != false && $0.power == true }
+        return try await setPower(turnOn, room: room)
+    }
     func setBrightness(_ percent: Int, room: String) async throws -> LightActionReport {
         let value = min(max(percent, 1), 100)
         return try await run(on: lights(inRoom: room), target: roomTitle(room), verb: "set \(value)% brightness on") {
@@ -199,6 +204,7 @@ public enum LumaSiri {
     }
 
     public static func setPower(_ on: Bool, room: String) async throws -> String { try await IntentHost.ready().setPower(on, room: room).summary }
+    public static func toggleRoom(_ room: String) async throws -> String { try await IntentHost.ready().togglePower(room: room).summary }
     public static func setBrightness(_ percent: Int, room: String) async throws -> String { try await IntentHost.ready().setBrightness(percent, room: room).summary }
     public static func setColor(_ rgb: Int, room: String) async throws -> String { try await IntentHost.ready().setColor(rgb, room: room).summary }
     public static func setWhite(_ kelvin: Int, room: String) async throws -> String { try await IntentHost.ready().setWhite(kelvin, room: room).summary }
@@ -207,6 +213,38 @@ public enum LumaSiri {
         guard let (kind, name) = parse(id) else { throw LumaError.message("That Govee scene isn't valid. Pick it again.") }
         let store = await IntentHost.ready()
         return try await store.applyGoveeScene(kind: kind, name: name, to: store.lights(inRoom: room), target: store.roomTitle(room)).summary
+    }
+    public static func startLiveEffect(_ preset: LiveEffectPreset, room: String) async throws -> String {
+        let store = await IntentHost.ready()
+        let onlineIDs = store.lights(inRoom: room).filter { $0.online != false }.map(\.id)
+        let title = store.roomTitle(room)
+        guard !onlineIDs.isEmpty else { throw LumaError.message("Luma has no online lights in \(title) right now.") }
+        var config = store.liveEffects.config
+        config.preset = preset
+        store.liveEffects.start(targetID: "room:\(room)", title: title, deviceIDs: onlineIDs, config: config)
+        return "Started \(preset.rawValue.capitalized) effect in \(title)."
+    }
+    public static func stopLiveEffect() async -> String {
+        let store = await IntentHost.ready()
+        let wasRunning = store.liveEffects.running
+        store.liveEffects.stop()
+        return wasRunning ? "Stopped live lighting effects." : "No live lighting effect was running."
+    }
+    public static func sleepFade(room: String, minutes: Int) async throws -> String {
+        let store = await IntentHost.ready()
+        let onlineIDs = store.lights(inRoom: room).filter { $0.online != false }.map(\.id)
+        let title = store.roomTitle(room)
+        guard !onlineIDs.isEmpty else { throw LumaError.message("Luma has no online lights in \(title) right now.") }
+        let mins = max(1, min(120, minutes))
+        store.transitions.start(targetID: "room:\(room)", title: title, deviceIDs: onlineIDs,
+                                plan: TransitionPlan(kind: .sleepFade, durationSeconds: Double(mins * 60)))
+        return "Starting a \(mins)-minute sleep fade in \(title)."
+    }
+    public static func setCircadian(_ enabled: Bool) async -> String {
+        let store = await IntentHost.ready()
+        store.circadian.configure(enabled: enabled)
+        if enabled { store.circadian.applyNow() }
+        return enabled ? "Turned on Adaptive Daylight." : "Turned off Adaptive Daylight."
     }
 
     private static func parse(_ id: String) -> (GoveeSceneOption.Kind, String)? {

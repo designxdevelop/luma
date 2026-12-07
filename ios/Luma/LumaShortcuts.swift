@@ -40,5 +40,21 @@ struct LumaShortcuts: AppShortcutsProvider {
             "Set a Govee scene in \(\.$room) with \(.applicationName)",
             "Apply a scene to \(\.$room) in \(.applicationName)"
         ], shortTitle: "Govee Scene", systemImageName: "wand.and.stars")
+        AppShortcut(intent: ToggleRoomIntent(), phrases: [
+            "Toggle \(\.$room) in \(.applicationName)",
+            "Switch \(\.$room) in \(.applicationName)"
+        ], shortTitle: "Toggle Room", systemImageName: "power")
+        AppShortcut(intent: StartLiveEffectIntent(), phrases: [
+            "Start \(\.$effect) in \(\.$room) with \(.applicationName)",
+            "Start live effect in \(\.$room) with \(.applicationName)"
+        ], shortTitle: "Live Effect", systemImageName: "sparkles")
+        AppShortcut(intent: SleepFadeRoomIntent(), phrases: [
+            "Sleep fade \(\.$room) in \(.applicationName)",
+            "Bedtime fade \(\.$room) with \(.applicationName)"
+        ], shortTitle: "Sleep Fade", systemImageName: "moon.stars")
+        AppShortcut(intent: ToggleCircadianIntent(), phrases: [
+            "Set Adaptive Daylight in \(.applicationName)",
+            "Turn on daylight sync in \(.applicationName)"
+        ], shortTitle: "Adaptive Daylight", systemImageName: "sun.horizon")
     }
 }

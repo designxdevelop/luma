@@ -9,6 +9,14 @@ import Darwin
     private var onError: (@MainActor (String) -> Void)?
     private var knownByIP: [String: LightDevice] = [:]
 
+    private var probeSentAt: [String: ContinuousClock.Instant] = [:]
+    public private(set) var rttByIP: [String: Double] = [:]
+    public var medianRTTMs: Double? {
+        let values = rttByIP.values.sorted()
+        guard !values.isEmpty else { return nil }
+        return (values[(values.count - 1) / 2] + values[values.count / 2]) / 2
+    }
+
     public init() {}
 
     deinit { source?.cancel() }
@@ -23,8 +31,10 @@ import Darwin
         guard fd >= 0 else { throw socketError("create socket") }
         do {
             var enabled: Int32 = 1
-            guard setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &enabled, socklen_t(MemoryLayout.size(ofValue: enabled))) == 0 else {
-                throw socketError("configure socket")
+            for option in [SO_REUSEADDR, SO_REUSEPORT, SO_BROADCAST] {
+                guard setsockopt(fd, SOL_SOCKET, option, &enabled, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+                    throw socketError("configure socket")
+                }
             }
             var address = try Self.address(ip: "0.0.0.0", port: 4002)
             let bound = withUnsafePointer(to: &address) { ptr in
@@ -54,13 +64,64 @@ import Darwin
         source.resume()
     }
 
-    public func discover() throws {
-        try send(LANPacket.envelope(command: "scan", data: ["account_topic": .string("reserve")]), ip: "239.255.255.250", port: 4001)
+    public func registerKnown(_ device: LightDevice) {
+        guard let ip = device.ip, LANPacket.isUnicastIPv4(ip) else { return }
+        knownByIP[ip] = device
+    }
+
+    public func discover(knownIPs: [String] = []) throws {
+        try discover(knownIPs: knownIPs, broadcasts: Self.interfaceBroadcasts(), sendPacket: send)
+    }
+
+    func discover(knownIPs: [String], broadcasts: Set<String>,
+                  sendPacket: (Data, String, UInt16) throws -> Void) throws {
+        let packet = try LANPacket.envelope(command: "scan", data: ["account_topic": .string("reserve")])
+        let group = "239.255.255.250"
+        let broadcasts = broadcasts.union(["255.255.255.255"])
+        let peers = Set(knownIPs.filter(LANPacket.isUnicastIPv4)).subtracting(broadcasts)
+        var sent = false
+        var lastError: (any Error)?
+        for ip in peers.sorted() + [group] + broadcasts.sorted() {
+            do {
+                try sendPacket(packet, ip, 4001)
+                if peers.contains(ip) { probeSentAt[ip] = .now }
+                sent = true
+            } catch { lastError = error }
+        }
+        if !sent, let lastError { throw lastError }
+    }
+
+    private static func interfaceBroadcasts() -> Set<String> {
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let head else { return [] }
+        defer { freeifaddrs(head) }
+        var result = Set<String>()
+        var cursor: UnsafeMutablePointer<ifaddrs>? = head
+        while let current = cursor {
+            let interface = current.pointee
+            cursor = interface.ifa_next
+            let required = UInt32(IFF_UP | IFF_BROADCAST)
+            // Darwin exposes ifa_broadaddr as ifa_dstaddr for broadcast interfaces.
+            guard interface.ifa_flags & required == required, interface.ifa_flags & UInt32(IFF_LOOPBACK) == 0,
+                  interface.ifa_addr?.pointee.sa_family == sa_family_t(AF_INET), let dst = interface.ifa_dstaddr,
+                  dst.pointee.sa_family == AF_INET else { continue }
+            var address = dst.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+            var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            if inet_ntop(AF_INET, &address, &buffer, socklen_t(buffer.count)) != nil {
+                result.insert(String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self))
+            }
+        }
+        return result
     }
 
     public func requestStatus(ip: String) throws {
+        try requestStatus(ip: ip, sendPacket: send)
+    }
+
+    func requestStatus(ip: String, sendPacket: (Data, String, UInt16) throws -> Void) throws {
         guard LANPacket.isUnicastIPv4(ip) else { throw LumaError.message("A valid device IPv4 address is required.") }
-        try send(LANPacket.envelope(command: "devStatus", data: [:]), ip: ip, port: 4003)
+        try sendPacket(LANPacket.envelope(command: "devStatus", data: [:]), ip, 4003)
+        probeSentAt[ip] = .now
     }
 
     /// Register a cached device before requesting status so its reply retains identity and metadata.
@@ -74,11 +135,25 @@ import Darwin
     }
 
     public func control(device: LightDevice, command: CapabilityCommand) throws {
+        try sendControl(LANPacket.control(command), device: device)
+    }
+
+    public func setRazerMode(device: LightDevice, enabled: Bool) throws {
+        try sendControl(enabled ? LANPacket.razerEnable() : LANPacket.razerDisable(), device: device)
+    }
+
+    public func streamRazer(device: LightDevice, colors: [Int]) throws {
+        try sendControl(LANPacket.razerFrame(colors), device: device)
+    }
+
+    public func sendRawFrames(device: LightDevice, frames: [[UInt8]]) throws {
+        try sendControl(LANPacket.ptReal(frames), device: device)
+    }
+
+    private func sendControl(_ data: Data, device: LightDevice) throws {
         guard let ip = device.ip, LANPacket.isUnicastIPv4(ip) else { throw LumaError.message("This light has no discovered LAN address.") }
-        let packet = try LANPacket.control(command)
-        // Preserve cloud identity/name when a status packet subsequently arrives.
         knownByIP[ip] = device
-        try send(packet, ip: ip, port: 4003)
+        try send(data, ip: ip, port: 4003)
     }
 
     public func stop() {
@@ -86,6 +161,8 @@ import Darwin
         source = nil; descriptor = -1
         onDevice = nil; onError = nil
         knownByIP.removeAll()
+        rttByIP.removeAll()
+        probeSentAt.removeAll()
     }
 
     private func send(_ data: Data, ip: String, port: UInt16) throws {
@@ -121,23 +198,33 @@ import Darwin
             guard inet_ntop(AF_INET, &address, &text, socklen_t(text.count)) != nil else { continue }
             let ip = String(decoding: text.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }, as: UTF8.self)
             guard let packet = try? LANPacket.parse(Data(bytes.prefix(count)), sourceIP: ip) else { continue }
-            switch packet {
-            case .discovery(let discovered):
-                var light = knownByIP[ip].flatMap { $0.id.caseInsensitiveCompare(discovered.id) == .orderedSame ? $0 : nil } ?? discovered
-                light.ip = ip; light.online = true; light.lastSeen = Date()
-                knownByIP[ip] = light
-                onDevice?(light)
-                // Discovery alone carries no actual state. Request it separately.
+            guard let light = apply(packet, from: ip) else { continue }
+            onDevice?(light)
+            if case .discovery = packet {
                 do { try requestStatus(ip: ip) } catch { onError?(error.localizedDescription) }
-            case .status(let status):
-                guard var light = knownByIP[ip] else { continue }
-                light.power = status.power; light.brightness = status.brightness
-                light.rgb = status.rgb; light.colorTemperature = status.kelvin
-                light.online = true; light.lastSeen = Date()
-                knownByIP[ip] = light
-                onDevice?(light)
             }
         }
+    }
+
+    func apply(_ packet: LANPacket.Received, from ip: String) -> LightDevice? {
+        if let sent = probeSentAt.removeValue(forKey: ip) {
+            let elapsed = sent.duration(to: .now).components
+            rttByIP[ip] = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
+        }
+        var light: LightDevice
+        switch packet {
+        case .discovery(let discovered):
+            light = knownByIP[ip].flatMap { $0.id.caseInsensitiveCompare(discovered.id) == .orderedSame ? $0 : nil } ?? discovered
+        case .status(let status):
+            guard let known = knownByIP[ip] else { return nil }
+            light = known
+            light.power = status.power; light.brightness = status.brightness
+            light.rgb = status.rgb; light.colorTemperature = status.kelvin
+        }
+        light.ip = ip; light.lastKnownIP = ip; light.online = true; light.lastSeen = Date()
+        if let rtt = rttByIP[ip] { light.lanRTTMs = rtt }
+        knownByIP[ip] = light
+        return light
     }
 
     private static func address(ip: String, port: UInt16) throws -> sockaddr_in {
@@ -155,7 +242,7 @@ import Darwin
 }
 
 /// Pure wire helpers are independently testable without sending commands to real lights.
-enum LANPacket {
+public enum LANPacket: Sendable {
     struct Status: Equatable { let power: Bool; let brightness: Int; let rgb: Int; let kelvin: Int }
     enum Received { case discovery(LightDevice), status(Status) }
 
@@ -169,6 +256,37 @@ enum LANPacket {
               let first = UInt8(components[0]), first > 0, first < 224, first != 127 else { return false }
         var address = in_addr()
         return inet_pton(AF_INET, ip, &address) == 1
+    }
+
+    public static func razerEnable() -> Data {
+        Data(#"{"msg":{"cmd":"razer","data":{"pt":"uwABsQEK"}}}"#.utf8)
+    }
+
+    public static func razerDisable() -> Data {
+        Data(#"{"msg":{"cmd":"razer","data":{"pt":"uwABsQAL"}}}"#.utf8)
+    }
+
+    public static func razerFrame(_ colors: [Int]) throws -> Data {
+        guard (1...100).contains(colors.count), colors.allSatisfy({ (0...0xFFFFFF).contains($0) }) else {
+            throw LumaError.message("A Razer frame requires 1–100 RGB colors.")
+        }
+        let length = 2 + 3 * colors.count
+        var bytes: [UInt8] = [0xBB, UInt8(length >> 8), UInt8(length & 255), 0xB0, 1, UInt8(colors.count)]
+        bytes.reserveCapacity(7 + 3 * colors.count)
+        for color in colors {
+            bytes.append(UInt8(color >> 16))
+            bytes.append(UInt8((color >> 8) & 255))
+            bytes.append(UInt8(color & 255))
+        }
+        bytes.append(GoveeBLE.checksum(bytes))
+        return try envelope(command: "razer", data: ["pt": .string(Data(bytes).base64EncodedString())])
+    }
+
+    public static func ptReal(_ frames: [[UInt8]]) throws -> Data {
+        guard !frames.isEmpty, frames.allSatisfy(GoveeBLE.isValidFrame) else {
+            throw LumaError.message("ptReal requires complete 20-byte frames with valid checksums.")
+        }
+        return try envelope(command: "ptReal", data: ["command": .array(frames.map { .string(Data($0).base64EncodedString()) })])
     }
 
     static func control(_ command: CapabilityCommand) throws -> Data {

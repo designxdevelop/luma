@@ -2,10 +2,12 @@ import Foundation
 import Testing
 @testable import LumaCore
 
-private struct MockResponse: Sendable {
+struct MockResponse: Sendable {
     let status: Int
     let body: String
     var error: URLError.Code?
+    var held = false
+    var headers: [String: String] = ["Content-Type": "application/json"]
     init(_ body: String, status: Int = 200) { self.body = body; self.status = status }
     static func failure(_ code: URLError.Code) -> MockResponse { var response = MockResponse(""); response.error = code; return response }
 }
@@ -51,8 +53,9 @@ private final class MockGoveeProtocol: URLProtocol, @unchecked Sendable {
             captured.httpBody = body
         }
         let fixture = Self.registry.respond(to: captured)
+        if fixture.held { return } // Leave the task in flight until cancellation.
         if let code = fixture.error { client?.urlProtocol(self, didFailWithError: URLError(code)); return }
-        guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: fixture.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]) else { return }
+        guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: fixture.status, httpVersion: "HTTP/1.1", headerFields: fixture.headers) else { return }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(fixture.body.utf8))
         client?.urlProtocolDidFinishLoading(self)
@@ -60,7 +63,7 @@ private final class MockGoveeProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
-private struct CloudFixture {
+struct CloudFixture: Sendable {
     let id = UUID().uuidString
     let session: URLSession
     init(_ responses: [MockResponse]) {

@@ -7,9 +7,17 @@ struct LightsView: View {
     let store: HomeStore
     let room: String?
     @Binding var connecting: Bool
+    var openCommandPalette: () -> Void = {}
     @State private var selected: LightDevice?
     @State private var naming: LightDevice?
+    @State private var sleepWakeTarget: SleepWakeTarget?
     @State private var search = ""
+
+    private struct SleepWakeTarget: Identifiable {
+        let id: String
+        let title: String
+        let deviceIDs: [String]
+    }
     @AppStorage("homeMode") private var mode = HomeMode.rooms
     @FocusState private var searchFocused: Bool
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -54,9 +62,18 @@ struct LightsView: View {
                 .background(alignment: .top) { AmbientGlow(colors: glowColors).frame(height: 420).ignoresSafeArea(edges: .top) }
             }
         }
-        .background { Button("Find") { searchFocused = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true) }
+        .background {
+            Group {
+                Button("Find") { searchFocused = true }.keyboardShortcut("f")
+                Button("Quick Command") { openCommandPalette() }.keyboardShortcut("k", modifiers: .command)
+            }
+            .opacity(0).accessibilityHidden(true)
+        }
         .sheet(item: $selected) { device in DeviceSheet(store: store, deviceID: device.id) }
         .sheet(item: $naming) { device in NameRoomSheet(store: store, deviceID: device.id) }
+        .sheet(item: $sleepWakeTarget) { target in
+            SleepWakeSheet(store: store, targetID: target.id, targetTitle: target.title, deviceIDs: target.deviceIDs)
+        }
     }
 
     // MARK: Header
@@ -66,6 +83,10 @@ struct LightsView: View {
             PageHeader(title: room ?? "Home", subtitle: subtitle) {
                 if !store.devices.isEmpty {
                     if !compact && !showsPlan { searchField }
+                    Button { openCommandPalette() } label: {
+                        Label("Commands", systemImage: "command")
+                    }
+                    .help("Quick Command Launcher (⌘K)")
                     allPowerButton
                 }
                 if !compact {
@@ -130,6 +151,33 @@ struct LightsView: View {
     // MARK: Rooms
 
     @ViewBuilder private var roomsContent: some View {
+        if let active = store.liveEffects.active {
+            Card(padding: 12) {
+                HStack(spacing: 10) {
+                    Image(systemName: "sparkles").foregroundStyle(Color.lumaAccent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Live Effect: \(active.config.preset.rawValue.capitalized)").font(.system(size: 13, weight: .semibold))
+                        Text(active.targetTitle).font(.system(size: 12)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Stop") { store.liveEffects.stop() }.controlSize(.small)
+                }
+            }
+        }
+        let runningTransitions = store.transitions.active.values.sorted { $0.startedAt < $1.startedAt }
+        ForEach(runningTransitions) { transition in
+            Card(padding: 12) {
+                HStack(spacing: 10) {
+                    Image(systemName: transition.plan.kind == .sleepFade ? "moon.stars" : "sunrise").foregroundStyle(Color.lumaAccent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(transition.plan.kind == .sleepFade ? "Sleep Fade" : "Sunrise Wake"): \(transition.title)").font(.system(size: 13, weight: .semibold))
+                        Text("\(Int((transition.progress * 100).rounded()))% complete").font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    Spacer()
+                    Button("Cancel") { store.transitions.cancel(targetID: transition.targetID) }.controlSize(.small)
+                }
+            }
+        }
         if room == nil && !store.home.scenes.isEmpty && search.isEmpty { scenesStrip }
         ForEach(groups, id: \.room) { group in
             VStack(alignment: .leading, spacing: 10) {
@@ -162,7 +210,7 @@ struct LightsView: View {
             let lit = lights.filter(\.isLit)
             if !lit.isEmpty { LookStrip(colors: lit.count == 1 ? lit[0].lookColors : lit.map(\.displayColor), height: 6).frame(width: 44) }
             Spacer(minLength: 8)
-            if !dimmable.isEmpty || !white.isEmpty {
+            if !dimmable.isEmpty || !white.isEmpty || !ids.isEmpty {
                 Menu {
                     if !dimmable.isEmpty {
                         Section("Brightness") {
@@ -175,6 +223,22 @@ struct LightsView: View {
                             Button("Warm 2700 K") { store.performWhite(2700, ids: white) }
                             Button("Neutral 4000 K") { store.performWhite(4000, ids: white) }
                             Button("Daylight 6500 K") { store.performWhite(6500, ids: white) }
+                        }
+                    }
+                    if !ids.isEmpty {
+                        Section("Automations") {
+                            Button("Sleep Fade / Sunrise Wake…") {
+                                sleepWakeTarget = SleepWakeTarget(id: "room:\(name)", title: name, deviceIDs: ids)
+                            }
+                            if !white.isEmpty {
+                                Button("Apply Adaptive Daylight") {
+                                    let target = store.circadian.currentTarget()
+                                    store.performWhite(target.kelvin, ids: white, yieldEngines: false)
+                                    if !dimmable.isEmpty {
+                                        store.perform(.brightness(target.brightness), ids: dimmable, yieldEngines: false)
+                                    }
+                                }
+                            }
                         }
                     }
                 } label: { Image(systemName: "slider.horizontal.3") }

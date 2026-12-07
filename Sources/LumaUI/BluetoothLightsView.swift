@@ -143,7 +143,7 @@ struct BluetoothLightsView: View {
                     colorSend = Task {
                         try? await Task.sleep(for: .milliseconds(200))
                         guard !Task.isCancelled else { return }
-                        ble.send(GoveeBLE.color(red: UInt8(rgb >> 16 & 0xFF), green: UInt8(rgb >> 8 & 0xFF), blue: UInt8(rgb & 0xFF), mask: profile.wholeMask),
+                        ble.send(profile.colorFrame(red: UInt8(rgb >> 16 & 0xFF), green: UInt8(rgb >> 8 & 0xFF), blue: UInt8(rgb & 0xFF)),
                                  thenRead: GoveeBLE.Query.colorMode.frame)
                     }
                 }

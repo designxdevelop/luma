@@ -4,10 +4,9 @@ import Foundation
 /// evidenced in public source. Pure bytes: no CoreBluetooth here, so the watch
 /// target can keep linking LumaCore.
 ///
-/// Source of every frame, profile rule and test vector: teh-hippo/ha-govee-led-ble
+/// Source for the TV backlight commands and status vectors: teh-hippo/ha-govee-led-ble
 /// @ b845c59 (`transport.py`, `advertisement.py`, `const.py`, the `h6099_*` and
-/// `h6097_*` Kaitai schemas, and `tests/test_h6099*.py`). Nothing is guessed: a
-/// model or setting the source doesn't establish has no builder here.
+/// `h6097_*` Kaitai schemas, and `tests/test_h6099*.py`).
 public enum GoveeBLE {
     /// GATT characteristics (`transport.py`). Writes go without response.
     public static let writeCharacteristic = "00010203-0405-0607-0809-0A0B0C0D2B11"
@@ -77,6 +76,23 @@ public enum GoveeBLE {
     /// Static colour on every segment in `mask` (Kelvin 0, preview black, as the source sends it).
     public static func color(red: UInt8, green: UInt8, blue: UInt8, mask: UInt16) -> [UInt8] {
         frame([0x33, 0x05, 0x15, 0x01, red, green, blue, 0, 0, 0, 0, 0, UInt8(mask & 0xFF), UInt8(mask >> 8)])
+    }
+
+    /// Legacy whole-light RGB (Jaano/govee_lights, GOVEE_BLE.md §2.4).
+    public static func classicColor(red: UInt8, green: UInt8, blue: UInt8) -> [UInt8] {
+        frame([0x33, 0x05, 0x02, red, green, blue])
+    }
+
+    /// Whole-light white for bulbs with the 0x0D color grammar. The CCT is
+    /// big-endian and the accompanying RGB tint is repeated on either side.
+    public static func kelvin(_ value: Int) throws -> [UInt8] {
+        guard (2000...9000).contains(value) else { throw LumaError.message("White temperature must be 2000–9000 K.") }
+        let t = Double(value) / 100
+        func channel(_ v: Double) -> UInt8 { UInt8(min(255, max(0, v.rounded()))) }
+        let r = channel(t <= 66 ? 255 : 329.698727446 * pow(t - 60, -0.1332047592))
+        let g = channel(t <= 66 ? 99.4708025861 * log(t) - 161.1195681661 : 288.1221695283 * pow(t - 60, -0.0755148492))
+        let b = channel(t >= 66 ? 255 : 138.5177312231 * log(t - 10) - 305.0447927307)
+        return frame([0x33, 0x05, 0x0D, r, g, b, UInt8(value >> 8), UInt8(value & 255), r, g, b])
     }
 
     public enum VideoSource: UInt8, Sendable, CaseIterable { case movie = 0, game = 1 }
@@ -216,12 +232,24 @@ public enum GoveeBLE {
 
 // MARK: - Profiles
 
-/// What Luma may do over Bluetooth for one model and revision. Only the TV
-/// backlights sharing the H6099 command grammar are profiled (all "supported"
-/// in the source, with owner confirmation issues 445/446/450); other recognised
-/// Govee names are listed but not controlled.
+/// Commands supported by a model and revision. The whole-light 0x02, 0x0D
+/// and segmented 0x15 dialects are described in govee-ble-local 1.10's
+/// device families and wire/build.py, and Mezzle/govee-bluetooth's legacy profiles.
 public struct GoveeBLEProfile: Equatable, Sendable {
     public enum Feature: String, Sendable, CaseIterable { case power, brightness, color, videoMode, hardwareQuery, dreamView }
+
+    public enum ColorGrammar: String, Sendable, Equatable { case segmentMask, classicRGB }
+    public var colorGrammar: ColorGrammar = .segmentMask
+    private(set) var usesColor0D = false
+
+    /// Builds a whole-light color for this profile, including revision-dependent subcommands.
+    public func colorFrame(red: UInt8, green: UInt8, blue: UInt8) -> [UInt8] {
+        switch colorGrammar {
+        case .segmentMask: GoveeBLE.color(red: red, green: green, blue: blue, mask: wholeMask)
+        case .classicRGB where usesColor0D: GoveeBLE.frame([0x33, 0x05, 0x0D, red, green, blue])
+        case .classicRGB: GoveeBLE.classicColor(red: red, green: green, blue: blue)
+        }
+    }
 
     public var model: String
     public var name: String
@@ -249,6 +277,23 @@ public struct GoveeBLEProfile: Equatable, Sendable {
         case "H66A0":
             // Its video and status grammars differ from H6099's, so its own video mode isn't built.
             return .init(model: "H66A0", name: "TV Backlight 3 Pro", features: [.power, .brightness, .color, .dreamView], wholeMask: 0x3FFF, dreamViewMemberLimit: 10)
+        case "H6008", "H6009", "H6159", "H6160", "H6163":
+            let sku = model.uppercased()
+            let bulb = sku == "H6008" || sku == "H6009"
+            let revisedStrip = (sku == "H6159" || sku == "H6160") && pact == .init(type: 2, code: 1)
+            return .init(colorGrammar: .classicRGB, usesColor0D: bulb || revisedStrip, model: sku, name: "Govee " + sku,
+                         features: [.power, .brightness, .color], wholeMask: 0, dreamViewMemberLimit: 0)
+        case "H6056", "H6072", "H6076", "H6199", "H619A", "H619B", "H619C", "H619D", "H619E",
+             "H61A0", "H61A1", "H61A2", "H61E1":
+            let sku = model.uppercased()
+            let mask: UInt16 = switch sku {
+            case "H6056": 0x003F
+            case "H6076": 0x007F
+            case "H619A": 0x03FF
+            default: 0x7FFF
+            }
+            return .init(model: sku, name: "Govee " + sku, features: [.power, .brightness, .color],
+                         wholeMask: mask, dreamViewMemberLimit: 0)
         default:
             return nil
         }

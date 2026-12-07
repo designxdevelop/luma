@@ -1,5 +1,6 @@
 import SwiftUI
 import Observation
+import Network
 import LumaCore
 
 struct ActivityEntry: Identifiable {
@@ -78,6 +79,19 @@ struct ActivityEntry: Identifiable {
     private var shuttingDown = false
     private(set) var cloud: GoveeCloud?
     let lan = GoveeLAN()
+    let liveEffects = LiveEffectsController()
+    let circadian = CircadianController()
+    let transitions = TransitionController()
+    private(set) var lanMedianRTTMs: Double?
+    private(set) var lastCommandLatencyMs: Double?
+    private(set) var cloudInFlightCount: Int = 0
+    private(set) var networkPathSummary: String = "Checking network…"
+    @ObservationIgnored private var pathMonitor: NWPathMonitor?
+    @ObservationIgnored private var pathWasSatisfied = false
+    @ObservationIgnored private var pathDebounceTask: Task<Void, Never>?
+    @ObservationIgnored private var cloudSweepTask: Task<Void, Never>?
+    @ObservationIgnored private var activeRazerDeviceIDs: Set<String> = []
+    @ObservationIgnored private var lastManualStreamAt: [String: ContinuousClock.Instant] = [:]
     /// Doorbell alert: settings, light I/O, Alexa relay poll, and its webhook routes.
     let doorbell = DoorbellAlertController()
     private let server = WebhookServer()
@@ -96,7 +110,8 @@ struct ActivityEntry: Identifiable {
     // Requested values are a display overlay. Persistence and API telemetry keep
     // the last reported state, so an optimistic edit is never saved as confirmed.
     var devices: [LightDevice] {
-        home.devices.map { device in
+        guard !pendingControls.isEmpty || home.devices.contains(where: { $0.customName != nil }) else { return home.devices }
+        return home.devices.map { device in
             var displayed = device
             displayed.name = device.customName ?? device.name
             for (key, pending) in pendingControls where key.deviceID == device.id { displayed.display(pending.command) }
@@ -171,7 +186,9 @@ struct ActivityEntry: Identifiable {
             }
         }
         // Lights can change IP between launches (updates, router restarts), so rescan every launch.
-        if !isDemo && demoOverride == nil && !home.devices.isEmpty { discover() }
+        if demoOverride == nil && folder == nil && !isDemo { startPathMonitor() }
+        else { networkPathSummary = isDemo ? "Demo" : "Local" }
+        if !isDemo && demoOverride == nil && !home.devices.isEmpty { fastDiscoverLAN() }
         timerTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(15))
@@ -214,6 +231,7 @@ struct ActivityEntry: Identifiable {
         attachScheduleSync(scheduleSync)
         if !isDemo && canSave { scheduleSync.start() }
         doorbell.attach(self)
+        attachEngines()
     }
 
     /// Connects schedule sync to this home. Tests attach one with in-memory secrets.
@@ -357,18 +375,47 @@ struct ActivityEntry: Identifiable {
                 value = saved
             } else { value = key.trimmingCharacters(in: .whitespacesAndNewlines) }
             let client = GoveeCloud(apiKey: value)
-            let found = try await client.devices()
+            Task { await client.prewarm() }
+            let found = try await client.devices(priority: .interactive)
             try SecretStore.save(value, account: "govee-api-key")
             if demo { leaveDemo() }
             cloud = client; cloudConnected = true; cloudRetry = (.distantPast, 30, nil)
             for device in found { merge(device) }
             persist(); log("Connected Govee cloud. Found \(found.count) lights.")
-            for device in found {
-                let revision = deviceRevisions[device.id, default: 0]
-                do { merge(try await client.state(for: device), stateRevision: revision) }
-                catch { log("Could not read \(device.name): \(error.localizedDescription)") }
+            let targets = found.compactMap { device -> (LightDevice, UInt64)? in
+                if let known = home.devices.first(where: { $0.id == device.id }), known.ip != nil && known.online == true {
+                    return nil
+                }
+                return (device, deviceRevisions[device.id, default: 0])
             }
-            persistTelemetry()
+            cloudSweepTask?.cancel()
+            if !targets.isEmpty {
+                cloudSweepTask = Task { [weak self] in
+                    guard let self else { return }
+                    await withTaskGroup(of: (String, LightDevice?, UInt64, String?).self) { group in
+                        for (device, revision) in targets {
+                            group.addTask {
+                                do {
+                                    let updated = try await client.state(for: device, priority: .background)
+                                    return (device.id, updated, revision, nil)
+                                } catch {
+                                    return (device.id, nil, revision, error.localizedDescription)
+                                }
+                            }
+                        }
+                        for await (id, updated, revision, errorText) in group {
+                            guard !Task.isCancelled else { break }
+                            if let updated {
+                                self.merge(updated, stateRevision: revision)
+                            } else if let errorText {
+                                let name = targets.first(where: { $0.0.id == id })?.0.name ?? id
+                                self.log("Could not read \(name): \(errorText)")
+                            }
+                        }
+                    }
+                    self.persistTelemetry()
+                }
+            }
         } catch {
             // ponytail: matches GoveeCloud's HTTP 401/403 message; a typed error would mean changing LumaCore.
             if background, error.localizedDescription.contains("rejected the API key") { cloudRetry.rejectedKey = key }
@@ -380,21 +427,48 @@ struct ActivityEntry: Identifiable {
         do { try SecretStore.delete("govee-api-key"); log("Cloud disconnected and API key removed.") }
         catch { log(error.localizedDescription, error: true) }
     }
-    func discover() {
+    func discover() { fastDiscoverLAN() }
+
+    func fastDiscoverLAN() {
         guard !scanning else { return }
         if demo { log("Demo mode: LAN discovery is disabled. Leave demo to discover real lights."); return }
         do {
             try startLAN()
-            try lan.discover(); scanning = true; log("Scanning home Wi-Fi for LAN-enabled Govee lights…")
+            let knownIPs = home.devices.compactMap(\.lastKnownIP)
+            for device in home.devices {
+                if let ip = device.ip ?? device.lastKnownIP {
+                    var seeded = device; seeded.ip = ip
+                    lan.registerKnown(seeded)
+                }
+            }
+            try lan.discover(knownIPs: knownIPs); scanning = true; log("Scanning home Wi-Fi for LAN-enabled Govee lights…")
             scanTask?.cancel()
             scanTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(5))
+                for delayMs in [150, 500] {
+                    try? await Task.sleep(for: .milliseconds(delayMs))
+                    guard !Task.isCancelled, let self, !self.shuttingDown else { return }
+                    let retryIPs = self.home.devices.compactMap(\.lastKnownIP)
+                    try? self.lan.discover(knownIPs: retryIPs)
+                }
+                try? await Task.sleep(for: .seconds(4))
                 guard !Task.isCancelled, let self else { return }
                 self.scanning = false
+                self.lanMedianRTTMs = self.lan.medianRTTMs
                 self.log("LAN scan complete. \(self.devices.filter { $0.ip != nil }.count) LAN lights known.")
                 for d in self.devices where d.ip != nil { try? self.lan.requestStatus(ip: d.ip!) }
             }
         } catch { scanning = false; log("LAN discovery: \(error.localizedDescription)", error: true) }
+    }
+
+    func measureLANPing() {
+        guard !demo else { return }
+        do {
+            try startLAN()
+            for device in home.devices {
+                if let ip = device.ip { try? lan.requestStatus(ip: ip) }
+                else if let lastIP = device.lastKnownIP { try? lan.discover(knownIPs: [lastIP]) }
+            }
+        } catch { log("LAN ping: \(error.localizedDescription)", error: true) }
     }
     func merge(_ packet: LightDevice, stateRevision: UInt64? = nil) {
         var incoming = packet
@@ -422,6 +496,8 @@ struct ActivityEntry: Identifiable {
             var d = home.devices[i]
             if !incoming.capabilities.isEmpty { d.capabilities = mergedCapabilities(d.capabilities, incoming.capabilities); d.name = incoming.name; d.deviceType = incoming.deviceType }
             d.ip = incoming.ip ?? d.ip
+            d.lastKnownIP = incoming.lastKnownIP ?? incoming.ip ?? d.lastKnownIP
+            if let rtt = incoming.lanRTTMs { d.lanRTTMs = rtt }
             if !incoming.sku.isEmpty { d.sku = incoming.sku }
             if incoming.online != false {
                 d.power = incoming.power ?? d.power; d.brightness = incoming.brightness ?? d.brightness
@@ -430,7 +506,10 @@ struct ActivityEntry: Identifiable {
             }
             d.online = incoming.online ?? d.online; d.lastSeen = incoming.lastSeen ?? d.lastSeen
             home.devices[i] = d
-        } else { home.devices.append(incoming); lightAdded = true; log("Found \(incoming.name) (\(incoming.sku)).") }
+        } else {
+            incoming.lastKnownIP = incoming.lastKnownIP ?? incoming.ip
+            home.devices.append(incoming); lightAdded = true; log("Found \(incoming.name) (\(incoming.sku)).")
+        }
         if let ip = incoming.ip { for i in home.devices.indices where home.devices[i].ip == ip && home.devices[i].id != incoming.id { home.devices[i].ip = nil } }
         for (key, pending) in pendingControls where key.deviceID == incoming.id && pending.phase == .confirming {
             if incoming.online != false && incoming.reportedValue(for: key.instance) == pending.command.value {
@@ -482,7 +561,7 @@ struct ActivityEntry: Identifiable {
         try Task.checkCancellation()
     }
 
-    private func prepare(_ command: CapabilityCommand, deviceID: String, coalescible: Bool, operationID: UUID = UUID()) throws -> QueuedControl {
+    private func prepare(_ command: CapabilityCommand, deviceID: String, coalescible: Bool, operationID: UUID = UUID(), yieldEngines: Bool = true) throws -> QueuedControl {
         guard let device = home.devices.first(where: { $0.id == deviceID }) else { throw LumaError.message("Light not found.") }
         try CommandValidation.validate(command, for: device)
         // Every UI, scene, schedule and webhook write passes here. Screen Sync
@@ -490,6 +569,10 @@ struct ActivityEntry: Identifiable {
         screenSync.yield(deviceID)
         // The same write takes the light out of a running doorbell alert; it is not restored.
         doorbell.yield(deviceID)
+        if yieldEngines {
+            liveEffects.yield(deviceID)
+            transitions.yield(deviceID)
+        }
         let operation = QueuedControl(id: operationID, deviceID: deviceID, command: command, coalescible: coalescible)
         deviceRevisions[deviceID, default: 0] += 1
         if let i = home.devices.firstIndex(where: { $0.id == deviceID }) { home.devices[i].noteLook(command) }
@@ -533,23 +616,40 @@ struct ActivityEntry: Identifiable {
     }
 
     private func transmit(_ operation: QueuedControl) async throws {
-        guard let device = home.devices.first(where: { $0.id == operation.deviceID }) else { throw LumaError.message("Light not found.") }
+        guard var device = home.devices.first(where: { $0.id == operation.deviceID }) else { throw LumaError.message("Light not found.") }
+        let startedAt = ContinuousClock.now
         let command = operation.command
         let id = operation.deviceID
         if pendingControls[operation.key]?.id == operation.id { pendingControls[operation.key]?.phase = .sending }
         func accepted() {
+            let elapsed = startedAt.duration(to: .now).components
+            lastCommandLatencyMs = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
             guard operation.resumeOnAccept, resumedOnAccept.insert(operation.id).inserted else { return }
             operation.completion?.resume()
+        }
+        let lanEligible = ["powerSwitch", "brightness", "colorRgb", "colorTemperatureK"].contains(command.instance)
+            && (command.instance != "colorTemperatureK" || (2000...9000).contains(command.value.number ?? 0))
+        if !device.isDemo, device.ip == nil, lanEligible, let lastIP = device.lastKnownIP, (try? startLAN()) != nil {
+            try? lan.discover(knownIPs: [lastIP])
+            for _ in 0..<8 {
+                try? await Task.sleep(for: .milliseconds(10))
+                if let refreshed = home.devices.first(where: { $0.id == id }), refreshed.ip != nil {
+                    device = refreshed
+                    break
+                }
+            }
         }
         let route: String
         var usedLAN = false
         if device.isDemo { route = "Demo" }
-        else if device.ip != nil && ["powerSwitch", "brightness", "colorRgb", "colorTemperatureK"].contains(command.instance) && (command.instance != "colorTemperatureK" || (2000...9000).contains(command.value.number ?? 0)) {
+        else if device.ip != nil && lanEligible {
             try startLAN()
             try lan.control(device: device, command: command); route = "LAN sent; awaiting status"; usedLAN = true
             accepted()
         } else if let cloud {
-            try await cloud.control(device: device, command: command); route = "Cloud accepted"
+            cloudInFlightCount += 1
+            defer { cloudInFlightCount = max(0, cloudInFlightCount - 1) }
+            try await cloud.control(device: device, command: command, priority: .control); route = "Cloud accepted"
             accepted()
             submitted(operation, cloud: cloud)
             do {
@@ -559,7 +659,7 @@ struct ActivityEntry: Identifiable {
                     guard commandQueues[id, default: []].isEmpty else { break }
                     let revision = deviceRevisions[id, default: 0]
                     let latest = home.devices.first { $0.id == id } ?? device
-                    let read = try await cloud.state(for: latest)
+                    let read = try await cloud.state(for: latest, priority: .control)
                     merge(read, stateRevision: revision)
                     if pendingControls[operation.key] == nil { break }
                 }
@@ -610,10 +710,10 @@ struct ActivityEntry: Identifiable {
     func startLAN() throws {
         try lan.start(onDevice: { [weak self] incoming in self?.lanStatus(incoming) }, onError: { [weak self] message in self?.log(message, error: true) })
     }
-    func lanStatus(_ incoming: LightDevice) { merge(incoming); persistTelemetry() }
-    func perform(_ command: CapabilityCommand, ids: [String]) {
+    func lanStatus(_ incoming: LightDevice) { merge(incoming); lanMedianRTTMs = lan.medianRTTMs; persistTelemetry() }
+    func perform(_ command: CapabilityCommand, ids: [String], yieldEngines: Bool = true) {
         for id in ids {
-            do { enqueue(try prepare(command, deviceID: id, coalescible: true)) }
+            do { enqueue(try prepare(command, deviceID: id, coalescible: true, yieldEngines: yieldEngines)) }
             catch { log(error.localizedDescription, error: true) }
         }
     }
@@ -631,8 +731,11 @@ struct ActivityEntry: Identifiable {
             let deadline = ContinuousClock.now.advanced(by: .seconds(30))
             // Confirmation retries yield to writes. A slow cached cloud response
             // must not hold up a newer slider release in the device's write queue.
-            for delay in [2, 4, 8] {
-                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            let delays: [Duration] = cloud == nil
+                ? [.milliseconds(120), .milliseconds(350), .milliseconds(900), .seconds(2), .seconds(4)]
+                : [.seconds(2), .seconds(4), .seconds(8)]
+            for delay in delays {
+                do { try await Task.sleep(for: delay) } catch { return }
                 guard let self, self.pendingControls[operation.key]?.id == operation.id else { return }
                 guard self.commandWorkers[operation.deviceID] == nil,
                       let device = self.home.devices.first(where: { $0.id == operation.deviceID }) else { continue }
@@ -840,10 +943,26 @@ struct ActivityEntry: Identifiable {
             guard let self else { return }
             defer { self.runningSceneID = nil; self.sceneTask = nil }
             do {
+                var deviceOrder: [String] = []
+                var stepsByDevice: [String: [SceneStep]] = [:]
                 for step in scene.steps {
-                    try Task.checkCancellation()
-                    if step.delayMilliseconds > 0 { try await Task.sleep(for: .milliseconds(step.delayMilliseconds)) }
-                    try await self.send(step.command, to: step.deviceID)
+                    if stepsByDevice[step.deviceID] == nil { deviceOrder.append(step.deviceID) }
+                    stepsByDevice[step.deviceID, default: []].append(step)
+                }
+                let tasks: [Task<Void, any Error>] = deviceOrder.map { deviceID in
+                    let steps = stepsByDevice[deviceID] ?? []
+                    return Task {
+                        for step in steps {
+                            try Task.checkCancellation()
+                            if step.delayMilliseconds > 0 { try await Task.sleep(for: .milliseconds(step.delayMilliseconds)) }
+                            try await self.send(step.command, to: step.deviceID)
+                        }
+                    }
+                }
+                try await withTaskCancellationHandler {
+                    for task in tasks { try await task.value }
+                } onCancel: {
+                    for task in tasks { task.cancel() }
                 }
                 self.log("Scene finished: \(scene.name).")
                 self.finishRun(runID, status: "completed")
@@ -864,9 +983,9 @@ struct ActivityEntry: Identifiable {
     }
 
     /// Room white: each light gets the temperature clamped to its own advertised range.
-    func performWhite(_ kelvin: Int, ids: [String]) {
+    func performWhite(_ kelvin: Int, ids: [String], yieldEngines: Bool = true) {
         for device in home.devices where ids.contains(device.id) && device.supports("colorTemperatureK") {
-            perform(.kelvin(Self.clampedKelvin(kelvin, for: device)), ids: [device.id])
+            perform(.kelvin(Self.clampedKelvin(kelvin, for: device)), ids: [device.id], yieldEngines: yieldEngines)
         }
     }
 
@@ -1063,8 +1182,16 @@ struct ActivityEntry: Identifiable {
     func accepted(_ runID: UUID) -> WebhookResponse {
         .init(status: 202, json: .object(["accepted": .bool(true), "runID": .string(runID.uuidString), "statusURL": .string("/v1/runs/\(runID.uuidString)"), "note": .string("Commands run asynchronously. Completed means submitted, not hardware-confirmed.")]))
     }
-    func shutdown() { flushTelemetry(); screenSync.shutdown(); doorbell.shutdown(); configurationSync?.stop(); scheduleCoordinator?.cancel(); shuttingDown = true; scheduleSync.stop(); server.stop(); if demo && webhookCertificate != nil { try? WebhookTLS.delete(demo: true) }; lan.stop(); timerTask?.cancel(); sceneTask?.cancel(); scanTask?.cancel(); reconnectTask?.cancel(); stopCommands() }
+    func shutdown() {
+        flushTelemetry()
+        liveEffects.shutdown(); circadian.shutdown(); transitions.shutdown()
+        stopPathMonitor(); cloudSweepTask?.cancel()
+        screenSync.shutdown(); doorbell.shutdown(); configurationSync?.stop(); scheduleCoordinator?.cancel(); shuttingDown = true; scheduleSync.stop(); server.stop()
+        if demo && webhookCertificate != nil { try? WebhookTLS.delete(demo: true) }
+        lan.stop(); timerTask?.cancel(); sceneTask?.cancel(); scanTask?.cancel(); reconnectTask?.cancel(); stopCommands()
+    }
     func loadDemo() {
+        liveEffects.stop(); transitions.shutdown(); circadian.configure(enabled: false)
         configurationSync?.stop(); configurationSync = nil
         // Explore Demo can enter from a real home with a chosen or running
         // capture. Detach first so demo content and tuning remain isolated.
@@ -1109,8 +1236,10 @@ struct ActivityEntry: Identifiable {
                                     targets: [.init(sku: "Demo light bars", name: "Desk lights", isDreamView: false)])]
         log("Demo home loaded. These are sample lights; no real devices are controlled.")
         doorbell.attach(self)
+        attachEngines()
     }
     func leaveDemo() {
+        liveEffects.stop(); transitions.shutdown(); circadian.configure(enabled: false)
         flushTelemetry(); screenSync.usePreferences(screenSyncDefaults); stopWebhooks(); stopScene(); stopCommands(); webhookToken = ""; demo = false
         restorePoint = nil
         do { home = try storage.load(); for i in home.devices.indices { home.devices[i].ip = nil; home.devices[i].online = nil } }
@@ -1118,6 +1247,7 @@ struct ActivityEntry: Identifiable {
         accountGroups = home.goveeHomeGroups ?? []; accountAutomations = home.goveeHomeAutomations ?? []
         log("Demo closed. Connect your Govee account or discover LAN lights.")
         doorbell.attach(self)
+        attachEngines()
     }
 }
 
@@ -1370,5 +1500,238 @@ extension HomeStore: ScheduleHost {
         // After wake the cloud may still be reconnecting: nothing has been sent, so this step may retry.
         guard cloud != nil || device.ip != nil else { throw CommandNotSent(underlying: LumaError.message("No route to the light yet.")) }
         try await send(step.command, to: step.deviceID)
+    }
+
+    // MARK: Performance & Superhuman Engines
+
+    func lights(in room: String) -> [LightDevice] {
+        lights.filter { $0.room == room }
+    }
+
+    func attachEngines() {
+        liveEffects.onStart = { [weak self] deviceIDs in
+            guard let self else { return }
+            for id in deviceIDs {
+                self.screenSync.yield(id)
+                self.doorbell.yield(id)
+                self.transitions.yield(id)
+                if let device = self.home.devices.first(where: { $0.id == id }),
+                   !device.isDemo, device.ip != nil,
+                   (device.razerCapable == true || device.supportsMultiZoneLAN) {
+                    self.setRazerMode(id, enabled: true)
+                }
+            }
+        }
+        liveEffects.onApply = { [weak self] deviceIDs, output in
+            guard let self, !self.shuttingDown else { return }
+            for id in deviceIDs {
+                guard !self.hasOrdinaryControl(for: id),
+                      let index = self.home.devices.firstIndex(where: { $0.id == id }) else { continue }
+                let device = self.home.devices[index]
+                if device.isDemo {
+                    self.home.devices[index].power = true
+                    self.home.devices[index].brightness = output.brightness
+                    self.home.devices[index].rgb = output.rgb
+                    self.home.devices[index].colorTemperature = 0
+                } else if device.ip != nil {
+                    if device.razerCapable == true || device.supportsMultiZoneLAN {
+                        self.streamRazerToLight(id, colors: output.colors)
+                    } else if (try? self.startLAN()) != nil {
+                        try? self.lan.control(device: device, command: .rgb(output.rgb))
+                        try? self.lan.control(device: device, command: .brightness(output.brightness))
+                    }
+                }
+            }
+        }
+        liveEffects.onStop = { [weak self] deviceIDs in
+            guard let self else { return }
+            for id in deviceIDs where self.activeRazerDeviceIDs.contains(id) {
+                self.setRazerMode(id, enabled: false)
+            }
+        }
+
+        circadian.onApply = { [weak self] target, deviceIDs in
+            guard let self, !self.shuttingDown else { return }
+            let ids = deviceIDs.isEmpty
+                ? self.lights.filter { ($0.online ?? true) && $0.power != false && $0.supports("colorTemperatureK") }.map(\.id)
+                : deviceIDs
+            self.performWhite(target.kelvin, ids: ids, yieldEngines: false)
+            let brightness = max(1, min(100, target.brightness))
+            for device in self.home.devices where ids.contains(device.id) && device.supports("brightness") {
+                if device.brightness != brightness {
+                    self.perform(.brightness(brightness), ids: [device.id], yieldEngines: false)
+                }
+            }
+        }
+
+        transitions.onStart = { [weak self] deviceIDs in
+            guard let self else { return }
+            for id in deviceIDs {
+                self.screenSync.yield(id)
+                self.doorbell.yield(id)
+                self.liveEffects.yield(id)
+            }
+        }
+        transitions.onApply = { [weak self] deviceIDs, commands in
+            guard let self, !self.shuttingDown else { return }
+            for id in deviceIDs {
+                guard let device = self.home.devices.first(where: { $0.id == id }) else { continue }
+                for command in commands {
+                    if command.instance == "colorTemperatureK" {
+                        guard device.supports("colorTemperatureK"), let k = command.value.number.map(Int.init) else { continue }
+                        self.perform(.kelvin(Self.clampedKelvin(k, for: device)), ids: [id], yieldEngines: false)
+                    } else if device.supports(command.instance) {
+                        self.perform(command, ids: [id], yieldEngines: false)
+                    }
+                }
+            }
+        }
+    }
+
+    private func startPathMonitor() {
+        guard pathMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        pathMonitor = monitor
+        pathWasSatisfied = false
+        monitor.pathUpdateHandler = { [weak self] path in
+            let satisfied = path.status == .satisfied
+            let wifi = path.usesInterfaceType(.wifi)
+            let wired = path.usesInterfaceType(.wiredEthernet)
+            let constrained = path.isConstrained
+            let label = !satisfied ? "Offline" : (wifi ? (constrained ? "Wi-Fi (Constrained)" : "Wi-Fi / Online") : (wired ? "Ethernet / Online" : "Online"))
+            Task { @MainActor [weak self] in
+                guard let self, !self.shuttingDown else { return }
+                let becameSatisfied = satisfied && !self.pathWasSatisfied
+                self.pathWasSatisfied = satisfied
+                self.networkPathSummary = label
+                guard becameSatisfied else { return }
+                self.pathDebounceTask?.cancel()
+                self.pathDebounceTask = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(250))
+                    guard !Task.isCancelled, let self, !self.shuttingDown else { return }
+                    self.fastDiscoverLAN()
+                    if let client = self.cloud { Task { await client.prewarm() } }
+                }
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "app.luma.network-path", qos: .utility))
+    }
+
+    func stopPathMonitor() {
+        pathDebounceTask?.cancel()
+        pathDebounceTask = nil
+        pathMonitor?.cancel()
+        pathMonitor = nil
+        pathWasSatisfied = false
+    }
+
+    func setRazerCapable(_ capable: Bool, id: String) {
+        guard let i = home.devices.firstIndex(where: { $0.id == id }) else { return }
+        home.devices[i].razerCapable = capable ? true : false
+        if !capable, activeRazerDeviceIDs.contains(id) { setRazerMode(id, enabled: false) }
+        persist()
+    }
+
+    func setRazerMode(_ deviceID: String, enabled: Bool) {
+        guard let device = home.devices.first(where: { $0.id == deviceID }), !device.isDemo, device.ip != nil else {
+            if !enabled { activeRazerDeviceIDs.remove(deviceID) }
+            return
+        }
+        guard (try? startLAN()) != nil else { return }
+        try? lan.setRazerMode(device: device, enabled: enabled)
+        if enabled { activeRazerDeviceIDs.insert(deviceID) } else { activeRazerDeviceIDs.remove(deviceID) }
+    }
+
+    func streamRazerToLight(_ deviceID: String, colors: [Int]) {
+        guard !shuttingDown, !hasOrdinaryControl(for: deviceID),
+              let device = home.devices.first(where: { $0.id == deviceID }),
+              !device.isDemo, device.ip != nil else { return }
+        guard (try? startLAN()) != nil else { return }
+        if !activeRazerDeviceIDs.contains(deviceID) {
+            try? lan.setRazerMode(device: device, enabled: true)
+            activeRazerDeviceIDs.insert(deviceID)
+        }
+        try? lan.streamRazer(device: device, colors: colors)
+    }
+
+    func restoreToLight(_ deviceID: String, rgb: Int, brightness: Int) {
+        guard let device = home.devices.first(where: { $0.id == deviceID }) else { return }
+        if activeRazerDeviceIDs.contains(deviceID) { setRazerMode(deviceID, enabled: false) }
+        try? restoreToLight(device, [.brightness(max(1, min(100, brightness))), .rgb(rgb)])
+    }
+
+    private func shouldSendManualStream(for id: String) -> Bool {
+        let now = ContinuousClock.now
+        if let last = lastManualStreamAt[id], last.duration(to: now) < .milliseconds(50) { return false }
+        lastManualStreamAt[id] = now
+        return true
+    }
+
+    func streamManualBrightness(_ brightness: Int, to id: String) {
+        let clamped = max(1, min(100, brightness))
+        if let i = home.devices.firstIndex(where: { $0.id == id }), home.devices[i].isDemo {
+            home.devices[i].brightness = clamped; home.devices[i].power = true; return
+        }
+        guard shouldSendManualStream(for: id),
+              let device = home.devices.first(where: { $0.id == id }),
+              !device.isDemo, device.ip != nil else { return }
+        screenSync.yield(id); doorbell.yield(id); liveEffects.yield(id); transitions.yield(id)
+        if (try? startLAN()) != nil { try? lan.control(device: device, command: .brightness(clamped)) }
+    }
+
+    func streamManualRGB(_ rgb: Int, to id: String) {
+        let clamped = max(0, min(0xFFFFFF, rgb))
+        if let i = home.devices.firstIndex(where: { $0.id == id }), home.devices[i].isDemo {
+            home.devices[i].rgb = clamped; home.devices[i].colorTemperature = 0; home.devices[i].power = true; return
+        }
+        guard shouldSendManualStream(for: id),
+              let device = home.devices.first(where: { $0.id == id }),
+              !device.isDemo, device.ip != nil else { return }
+        screenSync.yield(id); doorbell.yield(id); liveEffects.yield(id); transitions.yield(id)
+        if (try? startLAN()) != nil { try? lan.control(device: device, command: .rgb(clamped)) }
+    }
+
+    func streamManualKelvin(_ kelvin: Int, to id: String) {
+        if let i = home.devices.firstIndex(where: { $0.id == id }), home.devices[i].isDemo {
+            home.devices[i].colorTemperature = Self.clampedKelvin(kelvin, for: home.devices[i]); home.devices[i].power = true; return
+        }
+        guard shouldSendManualStream(for: id),
+              let device = home.devices.first(where: { $0.id == id }),
+              !device.isDemo, device.ip != nil else { return }
+        screenSync.yield(id); doorbell.yield(id); liveEffects.yield(id); transitions.yield(id)
+        if (try? startLAN()) != nil { try? lan.control(device: device, command: .kelvin(Self.clampedKelvin(kelvin, for: device))) }
+    }
+
+    var commandQuickActions: [QuickAction] {
+        CommandPaletteEngine.actions(devices: devices, scenes: home.scenes)
+    }
+
+    func executeQuickAction(_ action: QuickAction) {
+        switch action.kind {
+        case .devicePower(let id, let on):
+            perform(.power(on), ids: [id])
+        case .roomPower(let room, let on):
+            let ids = lights(in: room).filter { $0.online != false }.map(\.id)
+            perform(.power(on), ids: ids)
+        case .allPower(let on):
+            let ids = lights.filter { $0.online != false }.map(\.id)
+            perform(.power(on), ids: ids)
+        case .scene(let id):
+            if let scene = home.scenes.first(where: { $0.id == id }) {
+                do { try runScene(scene) } catch { log(error.localizedDescription, error: true) }
+            }
+        case .liveEffect(let preset):
+            let ids = lights.filter { $0.online != false }.map(\.id)
+            guard !ids.isEmpty else { return }
+            var config = liveEffects.config
+            config.preset = preset
+            liveEffects.start(targetID: "all", title: "All Lights", deviceIDs: ids, config: config)
+        case .transition(let kind):
+            let ids = lights.filter { $0.online != false }.map(\.id)
+            guard !ids.isEmpty else { return }
+            transitions.start(targetID: "all", title: "All Lights", deviceIDs: ids, plan: TransitionPlan(kind: kind))
+        case .circadian(let preset):
+            circadian.setPreset(preset, enable: true)
+        }
     }
 }

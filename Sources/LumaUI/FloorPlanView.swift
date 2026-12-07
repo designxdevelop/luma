@@ -56,6 +56,9 @@ struct FloorPlanView: View {
     @State private var photo: PhotosPickerItem?
     @State private var showFiles = false
     @State private var error: String?
+    @State private var showingSpatialGradient = false
+    @State private var gradientPreset = SpatialGradientPreset.aurora
+    @State private var gradientDirection = SpatialGradientDirection.horizontal
 
     private var plan: FloorPlan? { store.floorPlans.first { $0.id.uuidString == selectedID } ?? store.floorPlans.first }
     private var placedIDs: Set<String> { Set(store.floorPlans.flatMap { $0.pins.map(\.deviceID) }) }
@@ -108,6 +111,7 @@ struct FloorPlanView: View {
         .alert("Floor plan", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(error ?? "") }
+        .sheet(isPresented: $showingSpatialGradient) { spatialGradientSheet }
     }
 
     // MARK: Floors
@@ -131,6 +135,13 @@ struct FloorPlanView: View {
                     .accessibilityLabel(listMode ? "Show map" : "Show as list")
                     .keyboardShortcut("l", modifiers: [.command, .shift])
                     .help("Switch between the map and a list (⇧⌘L)")
+                if !(plan?.pins.isEmpty ?? true) {
+                    Button { showingSpatialGradient = true } label: {
+                        Label("Gradient", systemImage: "paintpalette")
+                    }
+                    .frame(minHeight: 44)
+                    .help("Paint placed floor-plan lights with a 2D spatial gradient")
+                }
                 Button(editing ? "Done" : "Edit") { editing.toggle() }
                     .buttonStyle(.borderedProminent).frame(minHeight: 44)
                     .keyboardShortcut("e", modifiers: .command)
@@ -177,6 +188,50 @@ struct FloorPlanView: View {
             }
         }
         .presentationDetents([.medium])
+    }
+
+    private func applySpatialGradient(to plan: FloorPlan) {
+        let gradient = SpatialGradient(colors: gradientPreset.colors, direction: gradientDirection)
+        let colorMap = gradient.colors(for: plan.pins)
+        for (id, rgb) in colorMap {
+            guard let device = store.devices.first(where: { $0.id == id }),
+                  device.online != false, device.supports("colorRgb") else { continue }
+            if device.power == false, device.supports("powerSwitch") {
+                store.perform(.power(true), ids: [id])
+            }
+            store.perform(.rgb(rgb), ids: [id])
+        }
+        showingSpatialGradient = false
+    }
+
+    private var spatialGradientSheet: some View {
+        NavigationStack {
+            Form {
+                Picker("Palette", selection: $gradientPreset) {
+                    ForEach(SpatialGradientPreset.allCases, id: \.self) { preset in
+                        Text(preset.rawValue.capitalized).tag(preset)
+                    }
+                }
+                Picker("Direction", selection: $gradientDirection) {
+                    ForEach(SpatialGradientDirection.allCases, id: \.self) { dir in
+                        Text(dir.rawValue.capitalized).tag(dir)
+                    }
+                }
+                LookStrip(colors: gradientPreset.colors.map { Color(rgb: $0) }, height: 22)
+                Text("Samples each placed pin's 2D coordinates on the floor plan so each light picks up its exact position in the room gradient.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            .navigationTitle("Spatial Gradient Paint")
+            .inlineNavigationTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showingSpatialGradient = false } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Paint") { if let plan { applySpatialGradient(to: plan) } }
+                        .disabled(plan?.pins.isEmpty ?? true)
+                }
+            }
+        }
+        .sheetFrame(width: 440, height: 340)
     }
 
     private var emptyState: some View {
@@ -313,9 +368,17 @@ private struct PinMark: View {
         let d = device
         let offline = d?.online == false
         let on = d?.power == true && !offline
+        let level = Double(d?.brightness ?? 100) / 100
+        let glowColor = d?.displayColor ?? .clear
         ZStack {
+            if on {
+                Circle()
+                    .fill(RadialGradient(colors: [glowColor.opacity(0.2 + 0.35 * level), glowColor.opacity(0)], center: .center, startRadius: 6, endRadius: 52))
+                    .frame(width: 104, height: 104)
+                    .allowsHitTesting(false)
+            }
             Circle().fill(d.map { on ? $0.displayColor : Color.gray.opacity(0.35) } ?? .clear).frame(width: 30, height: 30)
-                .shadow(color: on ? (d?.displayColor ?? .clear).opacity(0.7) : .clear, radius: 10)
+                .shadow(color: on ? glowColor.opacity(0.75) : .clear, radius: 10)
             if d == nil || offline {
                 Circle().strokeBorder(d == nil ? Color.secondary : Color.danger, style: StrokeStyle(lineWidth: 2, dash: [4, 3])).frame(width: 32, height: 32)
             }

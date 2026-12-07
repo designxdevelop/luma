@@ -19,6 +19,7 @@ struct SettingsView: View {
     @State private var signingIn = false
     @State private var importingAccount = false
     @State private var showingBluetooth = false
+    @State private var showingDiagnostics = false
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -63,7 +64,7 @@ struct SettingsView: View {
                                 if let setupError { InlineMessage(text: setupError) }
                             }.padding(.leading, 40)
                             Divider()
-                            settingRow(icon: "dot.radiowaves.left.and.right", title: "Bluetooth", detail: "Control supported Govee TV backlights nearby without Wi-Fi, including their video mode and DreamView group settings. Luma connects only when you choose a light.") { EmptyView() }
+                            settingRow(icon: "dot.radiowaves.left.and.right", title: "Bluetooth", detail: "Control supported Govee TV backlights, strips, bulbs, lamps, and floodlights nearby without Wi-Fi. Luma connects only when you choose a light.") { EmptyView() }
                             Button("Bluetooth Lights…") { showingBluetooth = true }.padding(.leading, 40)
                             if store.demo {
                                 Divider()
@@ -95,10 +96,36 @@ struct SettingsView: View {
                             NavigationLink { ScreenSyncView(store: store, sync: store.screenSync).background(Color.canvas) } label: {
                                 Label("Screen Sync", systemImage: Page.screenSync.icon).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             }
+                            Divider()
+                            NavigationLink { LiveEffectsView(store: store).background(Color.canvas) } label: {
+                                Label("Live Effects", systemImage: Page.effects.icon).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            }
+                            Divider()
+                            NavigationLink { CircadianView(store: store).background(Color.canvas) } label: {
+                                Label("Adaptive Daylight", systemImage: Page.daylight.icon).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            }
+                            Divider()
+                            NavigationLink { PerformanceDiagnosticsView(store: store).background(Color.canvas) } label: {
+                                Label("Performance & Diagnostics", systemImage: "gauge.with.dots.needle.67percent").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            }
                         }
                     }
                 }
 #endif
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionHeader("Performance & Diagnostics")
+                    Card {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Transport & Latency HUD").font(.system(size: 13, weight: .medium))
+                                let rtt = store.lanMedianRTTMs.map { "\(Int($0.rounded())) ms median LAN ping" } ?? "Inspect LAN RTTs, cloud queue depth, and network reachability"
+                                Text(rtt).font(.system(size: 12)).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Open HUD…") { showingDiagnostics = true }
+                        }
+                    }
+                }
                 VStack(alignment: .leading, spacing: 10) {
                     SectionHeader("Your data")
                     BackupCard(store: store)
@@ -130,7 +157,7 @@ struct SettingsView: View {
                         Label("How Luma runs", systemImage: "info.circle").font(.system(size: 13, weight: .medium))
                         Text(PlatformCopy.storageNote)
                             .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        Text("Coverage depends on LAN support and the features Govee's API reports for each model. Over Bluetooth, only the TV backlights with a verified profile (H6097, H6099, H66A0) can be controlled; other Bluetooth-only lights and features only available in the Govee app aren't supported yet.")
+                        Text("Coverage depends on LAN support and the features Govee's API reports for each model. Over Bluetooth, supported Govee TV backlights, strips, bulbs, lamps, and floodlights with verified profiles can be controlled locally; other Bluetooth-only lights and app-exclusive modes aren't supported yet.")
                             .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -138,6 +165,7 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $connecting) { ConnectionSheet(store: store) }
         .sheet(isPresented: $showingBluetooth) { BluetoothLightsView(store: store).sheetFrame(width: 680, height: 640) }
+        .sheet(isPresented: $showingDiagnostics) { PerformanceDiagnosticsView(store: store).sheetFrame(width: 720, height: 640) }
         .fileImporter(isPresented: $importingSetup, allowedContentTypes: [.json]) { readSetup($0) }
         .sheet(item: $setupPlan) { GoveeImportSheet(store: store, plan: $0) }
         .sheet(isPresented: $signingIn) { GoveeHomeSignInSheet(store: store) { importFromAccount() } }

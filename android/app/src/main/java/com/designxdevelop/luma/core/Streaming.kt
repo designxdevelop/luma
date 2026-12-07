@@ -54,6 +54,43 @@ class ScreenGrid(val columns: Int, val rows: Int, val cells: DoubleArray) {
 
     fun colors(depth: Double, vivid: Boolean) = ScreenRegion.entries.associateWith { color(it, depth, vivid) }
 
+    /**
+     * Per-LED colors for a strip (ScreenGrid.sampleStrip in ScreenSync.swift): LEDs follow the region left to
+     * right, or top to bottom on the vertical edges. Brightness is baked into each color, so zones dim independently.
+     */
+    fun sampleStrip(region: ScreenRegion, count: Int, depth: Double, vivid: Boolean, brightnessCap: Double): List<Int> {
+        val n = count.coerceIn(0, 100)
+        val r = region.rect(if (depth.isFinite()) depth.coerceIn(0.0, 1.0) else StreamSettings().edgeDepth)
+        val xs = span(r[0], r[1], columns)
+        val ys = span(r[2], r[3], rows)
+        val vertical = region in setOf(ScreenRegion.Left, ScreenRegion.Right, ScreenRegion.EdgeLeft, ScreenRegion.EdgeRight)
+        return List(n) { i ->
+            fun range(cells: IntRange, divide: Boolean): Pair<Double, Double> {
+                val start = cells.first.toDouble()
+                val width = (cells.last - cells.first + 1).toDouble()
+                return if (divide) (start + width * i / n) to (start + width * (i + 1) / n) else start to (start + width)
+            }
+            val c = average(range(xs, !vertical), range(ys, vertical), vivid)
+            if (c == LinearColor.BLACK || !(brightnessCap > 0)) return@List 0
+            val t = ScreenColorMath.target(c, brightnessCap)
+            SpatialGradient.scaled(t.rgb, t.brightness / 100.0)
+        }
+    }
+
+    /** Fractional coverage, so both ends count equally even with more LEDs than grid cells. */
+    private fun average(xs: Pair<Double, Double>, ys: Pair<Double, Double>, vivid: Boolean): LinearColor {
+        var n = 0.0; var r = 0.0; var g = 0.0; var b = 0.0
+        for (y in ys.first.toInt() until kotlin.math.ceil(ys.second).toInt()) {
+            val h = min(ys.second, y + 1.0) - max(ys.first, y.toDouble())
+            for (x in xs.first.toInt() until kotlin.math.ceil(xs.second).toInt()) {
+                val area = h * (min(xs.second, x + 1.0) - max(xs.first, x.toDouble()))
+                val o = (y * columns + x) * 8 + if (vivid) 4 else 0
+                n += cells[o] * area; r += cells[o + 1] * area; g += cells[o + 2] * area; b += cells[o + 3] * area
+            }
+        }
+        return if (n > 0) LinearColor(r / n, g / n, b / n) else LinearColor.BLACK
+    }
+
     companion object {
         const val MAX_COLUMNS = 30
         const val MAX_ROWS = 18
@@ -291,6 +328,20 @@ object AudioReactive {
         val x = (255 * (1 - abs(h % 2 - 1))).roundToInt()
         val (r, g, b) = when { h < 1 -> Triple(255, x, 0); h < 2 -> Triple(x, 255, 0); h < 3 -> Triple(0, 255, x); h < 4 -> Triple(0, x, 255); h < 5 -> Triple(x, 0, 255); else -> Triple(255, 0, x) }
         return (r shl 16) or (g shl 8) or b
+    }
+
+    /** Per-LED colors for a strip: the eight measured bands spread across it, hue by position. Silence is black. */
+    fun spectrumStrip(levels: AudioLevels, count: Int, brightnessCap: Double): List<Int> {
+        val n = count.coerceIn(0, 100)
+        val cap = clamp01(brightnessCap / 100)
+        return List(n) { i ->
+            val position = if (n == 1) 0.5 else i.toDouble() / (n - 1)
+            val band = position * (AudioLevels.BANDS - 1)
+            val lo = band.toInt()
+            val hi = min(lo + 1, AudioLevels.BANDS - 1)
+            val energy = levels.bands[lo] + (levels.bands[hi] - levels.bands[lo]) * (band - lo)
+            SpatialGradient.scaled(hueToRGB(position * HUE_SPAN), energy * cap)
+        }
     }
 
     fun brightnessRange(cap: Double): IntRange {

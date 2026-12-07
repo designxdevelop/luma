@@ -71,11 +71,22 @@ data class LightDevice(
     /** Epoch milliseconds (Android-local storage only). */
     val lastSeen: Long? = null,
     val isDemo: Boolean = false,
+    /** The address this light last answered from; kept when the live [ip] is cleared at launch, for a direct first probe. */
+    val lastKnownIP: String? = null,
+    /** Last measured LAN round trip in milliseconds. */
+    val lanRTTMs: Double? = null,
+    /** Set by the person for strips that take per-LED `razer` frames but don't advertise segments. */
+    val razerCapable: Boolean? = null,
 ) {
     val displayName: String get() = customName?.takeIf { it.isNotBlank() } ?: name
     val isLight: Boolean get() = Readings.isLight(deviceType)
+    /** Where LAN commands go: the live address, else the last one that answered. */
+    val lanAddress: String? get() = ip ?: lastKnownIP
+    val supportsMultiZoneLAN: Boolean get() = ip != null && (razerCapable == true || capabilities.any { it.instance == "segmentedColorRgb" })
+    /** LEDs a per-LED frame carries. ponytail: the color segment count when the cloud lists one, else 20; add a per-light setting if a strip shows the frame squeezed or cut off. */
+    val razerLedCount: Int get() = SegmentPaint.all(this).firstOrNull { it.isColor }?.indexes?.size?.coerceIn(1, 100) ?: 20
     fun supports(instance: String): Boolean =
-        (ip != null && instance in LAN_INSTANCES) || capabilities.any { it.instance == instance }
+        (lanAddress != null && instance in LAN_INSTANCES) || capabilities.any { it.instance == instance }
 
     companion object { val LAN_INSTANCES = setOf("powerSwitch", "brightness", "colorRgb", "colorTemperatureK") }
 }
@@ -92,6 +103,21 @@ data class CapabilityCommand(val type: String, val instance: String, val value: 
 
 @Serializable
 data class SceneStep(val id: String = newId(), val deviceID: String, val command: CapabilityCommand, val delayMilliseconds: Int = 0)
+
+/** Scene steps grouped for sending: a wave is consecutive zero-delay steps; its lanes are one light's steps, in order. */
+object SceneWaves {
+    data class Wave(val delayMilliseconds: Int, val lanes: List<List<SceneStep>>)
+
+    /** A step with a delay starts a new wave. Lanes of a wave may run in parallel; a lane runs in sequence. */
+    fun plan(steps: List<SceneStep>): List<Wave> {
+        val waves = mutableListOf<Pair<Int, MutableList<SceneStep>>>()
+        for (step in steps) {
+            if (waves.isEmpty() || step.delayMilliseconds > 0) waves += step.delayMilliseconds to mutableListOf(step)
+            else waves.last().second += step
+        }
+        return waves.map { (delay, group) -> Wave(delay, group.groupBy { it.deviceID }.values.toList()) }
+    }
+}
 
 @Serializable
 data class LightScene(val id: String = newId(), val name: String, val symbol: String = "sparkles", val steps: List<SceneStep>)

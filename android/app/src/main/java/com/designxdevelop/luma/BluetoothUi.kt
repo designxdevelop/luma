@@ -249,7 +249,7 @@ fun BluetoothScreen(onClose: () -> Unit) {
                     Text("Bluetooth lights", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     TextButton(onClose) { Text("Done") }
                 }
-                Text("Control Govee TV backlights (H6097, H6099, H66A0) directly over Bluetooth, with no Wi-Fi or account. Other Govee lights are listed but not controlled: their Bluetooth commands aren't publicly documented.",
+                Text("Control Govee lights directly over Bluetooth, with no Wi-Fi or account: TV backlights (H6097, H6099, H66A0) and the bulbs and strips whose commands are publicly documented. Other models are listed but not controlled.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 ble.status?.let { Banner(it) }
                 val c = ble.connected
@@ -283,8 +283,12 @@ fun BluetoothScreen(onClose: () -> Unit) {
                         Slider(b, { b = it }, valueRange = 0f..100f, onValueChangeFinished = { ble.send(GoveeBle.brightness(b.toInt()), GoveeBle.Query.Brightness) })
                         if (p?.supports(BleProfile.Feature.Color) == true) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             ColorPresets.forEach { (name, rgb) ->
-                                Box(Modifier.size(44.dp).background(rgbColor(rgb), CircleShape).clickable(onClickLabel = name) { ble.send(GoveeBle.color(rgb shr 16 and 255, rgb shr 8 and 255, rgb and 255, p.wholeMask)) })
+                                Box(Modifier.size(44.dp).background(rgbColor(rgb), CircleShape).clickable(onClickLabel = name) { ble.send(p.colorFrame(rgb shr 16 and 255, rgb shr 8 and 255, rgb and 255)) })
                             }
+                        }
+                        if (p?.supportsKelvin == true) {
+                            var k by remember { mutableFloatStateOf(4000f) }
+                            WhitePicker(k.toInt(), 2000..9000) { k = it.toFloat(); ble.send(GoveeBle.kelvin(it)) }
                         }
                         if (p?.supports(BleProfile.Feature.VideoMode) == true) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GoveeBle.VideoSource.entries.forEach { s -> FilterChip(false, { ble.send(GoveeBle.videoMode(s, true, 100, false, 50), GoveeBle.Query.ColorMode) }, { Text("${s.name} video mode") }) }

@@ -26,6 +26,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -86,6 +88,9 @@ import com.designxdevelop.luma.core.SceneLibrary
 import com.designxdevelop.luma.core.SegmentPaint
 import com.designxdevelop.luma.core.LightScene
 import com.designxdevelop.luma.core.SceneStep
+import com.designxdevelop.luma.core.GradientPreset
+import com.designxdevelop.luma.core.SpatialGradient
+import androidx.compose.foundation.horizontalScroll
 
 val ColorPresets = listOf("Red" to 0xFF3B30, "Orange" to 0xFF9500, "Yellow" to 0xFFD60A, "Green" to 0x34C759, "Teal" to 0x00C7BE, "Blue" to 0x0A84FF, "Purple" to 0xAF52DE, "Pink" to 0xFF2D95)
 val WhitePresets = listOf("Warm" to 2700, "Neutral" to 4000, "Daylight" to 6500)
@@ -123,6 +128,10 @@ fun HomeScreen(store: HomeStore, modifier: Modifier) {
     var moving by remember { mutableStateOf<LightDevice?>(null) }
     val on = store.devices.count { it.isLight && it.power == true }
     var planMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var quick by remember { mutableStateOf(false) }
+    var effectsScreen by remember { mutableStateOf(false) }
+    var daylightScreen by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
     // The lights that are on wash the top of the page in their colors.
     val glow = store.devices.filter { it.isLight && it.isLit }.flatMap { d -> if (d.hasPalette) lookColors(d).filterIndexed { i, _ -> i % 5 == 0 } else listOf(lightColor(d)) }
     Box(modifier.fillMaxSize()) {
@@ -134,10 +143,33 @@ fun HomeScreen(store: HomeStore, modifier: Modifier) {
                     Text("Home", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                     Text(if (store.devices.isEmpty()) "No lights yet" else "$on of ${store.devices.count { it.isLight }} on", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                IconButton({ quick = true }) { Icon(Icons.Outlined.Search, "Quick command") }
+                Box {
+                    IconButton({ more = true }) { Icon(Icons.Outlined.MoreVert, "More") }
+                    DropdownMenu(more, { more = false }) {
+                        DropdownMenuItem({ Text("Live Effects") }, { more = false; effectsScreen = true })
+                        DropdownMenuItem({ Text("Adaptive Daylight") }, { more = false; daylightScreen = true })
+                        DropdownMenuItem({ Text("All on") }, { more = false; store.allOn() })
+                    }
+                }
                 TextButton(store::allOff, enabled = on > 0) { Text("All off") }
             }
         }
         if (store.demo) item { Banner("Demo home: sample lights. Nothing real is controlled.") }
+        if (store.transitions.runs.isNotEmpty()) item { TransitionBanners(store) }
+        if (store.effects.running) item {
+            val fx = store.effects
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(20.dp)).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                EffectPreview(fx.config, Modifier.width(44.dp).height(28.dp))
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(fx.config.preset.title, fontWeight = FontWeight.SemiBold)
+                    Text("Live effect · ${fx.ids.size} ${if (fx.ids.size == 1) "light" else "lights"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton({ effectsScreen = true }) { Text("Adjust") }
+                TextButton({ fx.stop() }) { Text("Stop") }
+            }
+        }
         if (store.devices.isNotEmpty()) item {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
                 listOf("Rooms", "Plan").forEachIndexed { i, label -> SegmentedButton((i == 1) == planMode, { planMode = i == 1 }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) } }
@@ -177,6 +209,9 @@ fun HomeScreen(store: HomeStore, modifier: Modifier) {
         item { Spacer(Modifier.height(16.dp)) }
     }
     }
+    if (quick) QuickCommandSheet(store) { quick = false }
+    if (effectsScreen) LiveEffectsScreen(store) { effectsScreen = false }
+    if (daylightScreen) CircadianScreen(store) { daylightScreen = false }
     sheetFor?.let { id -> store.devices.firstOrNull { it.id == id }?.let { LightSheet(store, it, onRename = { renaming = it }, onDismiss = { sheetFor = null }) } }
     adjustRoom?.let { room -> RoomAdjustSheet(store, room) { adjustRoom = null } }
     renaming?.let { d -> RenameDialog(d, onSave = { store.rename(d.id, it) }, onDismiss = { renaming = null }) }
@@ -269,7 +304,7 @@ private fun LightSheet(store: HomeStore, d: LightDevice, onRename: (LightDevice)
             Text("${d.room} · ${statusLine(d)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (d.supports("brightness")) {
                 var b by remember(d.id, d.brightness) { mutableFloatStateOf((d.brightness ?: 50).toFloat()) }
-                GlowBar(b, 1f..100f, lookColors(d), "Brightness", { b = it }, { store.perform(CapabilityCommand.brightness(b.toInt()), listOf(d.id)) }) {
+                GlowBar(b, 1f..100f, lookColors(d), "Brightness", { b = it; store.streamManualBrightness(it.toInt(), listOf(d.id)) }, { store.perform(CapabilityCommand.brightness(b.toInt()), listOf(d.id)) }) {
                     Text("Brightness", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text("${b.toInt()}%", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
@@ -279,8 +314,9 @@ private fun LightSheet(store: HomeStore, d: LightDevice, onRename: (LightDevice)
             if (color && white) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 listOf("Color", "White").forEachIndexed { i, label -> SegmentedButton(mode == i, { mode = i }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) } }
             }
-            if (color && (mode == 0 || !white)) ColorPicker(d) { store.perform(CapabilityCommand.rgb(it), listOf(d.id)) }
-            if (white && (mode == 1 || !color)) WhitePicker(d.colorTemperature, store.kelvinRange(d)) { store.setKelvin(it, listOf(d.id)) }
+            if (color && (mode == 0 || !white)) ColorPicker(d, onStream = { store.streamManualRGB(it, listOf(d.id)) }) { store.perform(CapabilityCommand.rgb(it), listOf(d.id)) }
+            if (white && (mode == 1 || !color)) WhitePicker(d.colorTemperature, store.kelvinRange(d), onStream = { store.streamManualKelvin(it, listOf(d.id)) }) { store.setKelvin(it, listOf(d.id)) }
+            if (d.supports("brightness")) TransitionActions(store, listOf(d.id), onDismiss)
             HorizontalDivider()
             SegmentPaint.all(d).takeIf { it.isNotEmpty() }?.let { SegmentPainter(store, d, it); HorizontalDivider() }
             if (SceneLibrary.advertisesScenes(d)) SettingRowCompact("Effects", "${SceneLibrary.options(d).size} Govee scenes") { TextButton({ effects = true; if (SceneLibrary.options(d).isEmpty()) store.loadEffects(d) }) { Text("Browse") } }
@@ -295,8 +331,20 @@ private fun LightSheet(store: HomeStore, d: LightDevice, onRename: (LightDevice)
                 values.forEach { r -> Row { Text(r.label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant); Text(r.text) } }
             }
             Text("Details", style = MaterialTheme.typography.labelLarge)
-            listOf("Model" to d.sku, "Connection" to (if (d.isDemo) "Demo" else listOfNotNull(d.ip?.let { "Local network ($it)" }, d.capabilities.isNotEmpty().takeIf { it }?.let { "Govee cloud" }).joinToString(" + ").ifEmpty { "Unknown" })).forEach { (k, v) ->
+            listOf("Model" to d.sku, "Connection" to (if (d.isDemo) "Demo" else listOfNotNull(d.ip?.let { "Local network ($it)" } ?: d.lastKnownIP?.let { "Last seen at $it" }, d.capabilities.isNotEmpty().takeIf { it }?.let { "Govee cloud" }).joinToString(" + ").ifEmpty { "Unknown" })).forEach { (k, v) ->
                 Row { Text(k, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant); Text(v) }
+            }
+            if (d.ip != null) d.lanRTTMs?.let { ms ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Wi-Fi response", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // The badge: how fast this light answered its last probe.
+                    Text(if (ms < 10) "%.1f ms".format(ms) else "%.0f ms".format(ms), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                        color = if (ms < 60) LumaColors.success.takeIf { MaterialTheme.colorScheme.surface.luminance() > 0.5f } ?: Color(0xFF5FD08A) else MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp))
+                }
+            }
+            if (!d.isDemo && d.lanAddress != null && color) SettingRowCompact("Per-LED streaming", "For RGBIC strips: live effects and sync color each LED over Wi-Fi (Govee's Razer mode). Leave off for bulbs and single-color lights.") {
+                Switch(d.razerCapable == true, { store.setRazerCapable(d.id, it) }, Modifier.semantics { contentDescription = "Per-LED streaming" })
             }
             OutlinedButton({ saveLook = true }, Modifier.fillMaxWidth().height(48.dp)) { Text("Save this look as a scene") }
         }
@@ -315,7 +363,7 @@ fun SettingRowCompact(title: String, detail: String, trailing: @Composable () ->
 }
 
 @Composable
-private fun ColorPicker(d: LightDevice, onPick: (Int) -> Unit) {
+private fun ColorPicker(d: LightDevice, onStream: (Int) -> Unit = {}, onPick: (Int) -> Unit) {
     val haptics = LocalHapticFeedback.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         ColorPresets.forEach { (name, rgb) ->
@@ -334,12 +382,12 @@ private fun ColorPicker(d: LightDevice, onPick: (Int) -> Unit) {
     }
     var hue by remember(d.id) { mutableFloatStateOf(0f) }
     Text("Custom hue", style = MaterialTheme.typography.labelLarge)
-    GlowBar(hue, 0f..359f, List(13) { Color(android.graphics.Color.HSVToColor(floatArrayOf(it * 30f, 1f, 1f))) }, "Hue", { hue = it },
+    GlowBar(hue, 0f..359f, List(13) { Color(android.graphics.Color.HSVToColor(floatArrayOf(it * 30f, 1f, 1f))) }, "Hue", { hue = it; onStream(android.graphics.Color.HSVToColor(floatArrayOf(it, 1f, 1f)) and 0xFFFFFF) },
         { onPick(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f)) and 0xFFFFFF) }, fill = false)
 }
 
 @Composable
-fun WhitePicker(current: Int?, range: IntRange, onPick: (Int) -> Unit) {
+fun WhitePicker(current: Int?, range: IntRange, onStream: (Int) -> Unit = {}, onPick: (Int) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         WhitePresets.forEach { (name, k) ->
             FilterChip(current == k, { onPick(k) }, { Text(name, maxLines = 1) }, Modifier.height(48.dp))
@@ -348,7 +396,7 @@ fun WhitePicker(current: Int?, range: IntRange, onPick: (Int) -> Unit) {
     var k by remember(current) { mutableFloatStateOf((current?.takeIf { it > 0 } ?: 4000).coerceIn(range).toFloat()) }
     Row { Text("Warm", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium); Text("%,d K".format(k.toInt()), style = MaterialTheme.typography.labelMedium); Text("Cool", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.End) }
     GlowBar(k, range.first.toFloat()..range.last.toFloat(), List(5) { kelvinColor(range.first + (range.last - range.first) * it / 4) }, "Color temperature",
-        { k = it }, { onPick((k / 100).toInt() * 100) }, fill = false)
+        { k = it; onStream((it / 100).toInt() * 100) }, { onPick((k / 100).toInt() * 100) }, fill = false)
 }
 
 @Composable
@@ -389,15 +437,17 @@ private fun RoomAdjustSheet(store: HomeStore, room: String, onDismiss: () -> Uni
             Text("Adjust $room", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text("${lights.size} lights", color = MaterialTheme.colorScheme.onSurfaceVariant)
             var b by remember { mutableFloatStateOf(lights.mapNotNull { it.brightness }.average().takeIf { !it.isNaN() }?.toFloat() ?: 50f) }
-            GlowBar(b, 1f..100f, lights.filter { it.isLit }.map(::lightColor).ifEmpty { listOf(MaterialTheme.colorScheme.secondary) }, "Room brightness", { b = it },
+            GlowBar(b, 1f..100f, lights.filter { it.isLit }.map(::lightColor).ifEmpty { listOf(MaterialTheme.colorScheme.secondary) }, "Room brightness", { b = it; store.streamManualBrightness(it.toInt(), ids) },
                 { store.perform(CapabilityCommand.brightness(b.toInt()), lights.filter { it.supports("brightness") }.map { it.id }) }) {
                 Text("Brightness", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text("${b.toInt()}%", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
             if (lights.any { it.supports("colorTemperatureK") }) {
                 Text("White", style = MaterialTheme.typography.labelLarge)
-                WhitePicker(lights.mapNotNull { it.colorTemperature }.distinct().singleOrNull(), 2000..9000) { store.setKelvin(it, ids) }
+                WhitePicker(lights.mapNotNull { it.colorTemperature }.distinct().singleOrNull(), 2000..9000, onStream = { store.streamManualKelvin(it, ids) }) { store.setKelvin(it, ids) }
             }
+            Text("Wind down or wake up", style = MaterialTheme.typography.labelLarge)
+            TransitionActions(store, ids, onDismiss)
         }
     }
 }
@@ -488,6 +538,33 @@ private fun SegmentPainter(store: HomeStore, d: LightDevice, schemas: List<Segme
         Slider(level, { level = it }, Modifier.weight(1f), valueRange = schema.valueRange.first.toFloat()..schema.valueRange.last.toFloat())
         TextButton({ paint = paint + selected.associateWith { level.toInt() } }, enabled = selected.isNotEmpty()) { Text("Paint ${level.toInt()}%") }
     }
+    if (schema.isColor) {
+        // Whole-strip looks: one tap fills every segment.
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GradientPreset.entries.forEach { preset ->
+                AssistChip({ paint = schema.indexes.zip(SpatialGradient.strip(preset.colors, schema.indexes.size)).toMap() }, { Text(preset.title) },
+                    leadingIcon = { Box(Modifier.size(18.dp).background(Brush.horizontalGradient(preset.colors.map(::rgbColor)), CircleShape)) })
+            }
+        }
+        var from by remember { mutableStateOf(ColorPresets[5].second) }
+        var to by remember { mutableStateOf(ColorPresets[7].second) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GradientEnd("From", from) { from = it }
+            GradientEnd("To", to) { to = it }
+            OutlinedButton({
+                // Across the selected segments in strip order, or the whole strip when none are selected.
+                val across = schema.indexes.filter { it in selected }.ifEmpty { schema.indexes }
+                paint = paint + across.zip(SpatialGradient.strip(listOf(from, to), across.size))
+            }) { Text("Gradient") }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Unpainted segments travel as gaps, so a half-painted strip mirrors and shifts as drawn.
+        fun rearranged(change: (List<Int?>) -> List<Int?>) = schema.indexes.zip(change(schema.indexes.map { paint[it] })).mapNotNull { (i, v) -> v?.let { i to it } }.toMap()
+        TextButton({ paint = rearranged { SpatialGradient.mirror(it) } }, enabled = paint.isNotEmpty()) { Text("Mirror") }
+        TextButton({ paint = rearranged { SpatialGradient.shift(it, -1) } }, enabled = paint.isNotEmpty()) { Text("◀ Shift") }
+        TextButton({ paint = rearranged { SpatialGradient.shift(it, 1) } }, enabled = paint.isNotEmpty()) { Text("Shift ▶") }
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         androidx.compose.material3.Button({ runCatching { schema.commands(paint) }.onSuccess { store.perform(it, d) }.onFailure { store.message = it.message } }, enabled = paint.isNotEmpty()) { Text("Apply") }
         OutlinedButton({
@@ -496,4 +573,19 @@ private fun SegmentPainter(store: HomeStore, d: LightDevice, schemas: List<Segme
         TextButton({ paint = emptyMap(); selected = emptySet() }, enabled = paint.isNotEmpty()) { Text("Clear") }
     }
     Text("Segments sharing a value are sent as one command, in segment order.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** One end of the two-color gradient: a swatch that opens the color list. */
+@Composable
+private fun GradientEnd(label: String, rgb: Int, onPick: (Int) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(Modifier.height(48.dp).clip(CircleShape).clickable(onClickLabel = "Choose the $label color") { menu = true }.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(28.dp).background(rgbColor(rgb), CircleShape))
+            Text(label, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge)
+        }
+        DropdownMenu(menu, { menu = false }) {
+            ColorPresets.forEach { (name, c) -> DropdownMenuItem({ Text(name) }, { menu = false; onPick(c) }, leadingIcon = { Box(Modifier.size(18.dp).background(rgbColor(c), CircleShape)) }) }
+        }
+    }
 }
