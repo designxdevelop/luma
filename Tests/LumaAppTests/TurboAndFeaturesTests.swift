@@ -1,5 +1,9 @@
 import Foundation
 import Testing
+#if os(macOS)
+import AppKit
+import SwiftUI
+#endif
 import LumaCore
 import LumaIntents
 @testable import LumaUI
@@ -219,4 +223,49 @@ import LumaIntents
             #expect(!store.circadian.enabled)
         }
     }
+
+    #if os(macOS)
+    @Test func menuBarViewDoesNotCollapseRoomsList() async throws {
+        let _ = NSApplication.shared
+        try await withDemoStore { store in
+            store.home.devices = []
+            store.home.scenes = []
+
+            func makeRoomDevice(index: Int, room: String, on: Bool) -> LightDevice {
+                LightDevice(
+                    id: "dev-\(index)",
+                    sku: "H6008",
+                    name: "Light \(index)",
+                    room: room,
+                    capabilities: [Capability(type: "devices.capabilities.on_off", instance: "powerSwitch")],
+                    power: on
+                )
+            }
+
+            @MainActor func measureHeight() -> CGFloat {
+                let hosting = NSHostingView(rootView: MenuBarView(store: store, navigation: LumaNavigation()))
+                hosting.layoutSubtreeIfNeeded()
+                return hosting.fittingSize.height
+            }
+
+            let emptyHeight = measureHeight()
+
+            store.home.devices = [
+                makeRoomDevice(index: 1, room: "Bedroom", on: true),
+                makeRoomDevice(index: 2, room: "Kitchen", on: false),
+                makeRoomDevice(index: 3, room: "Living Room", on: true),
+                makeRoomDevice(index: 4, room: "Office", on: false),
+            ]
+            let fourRoomsHeight = measureHeight()
+            #expect(fourRoomsHeight >= emptyHeight + 120)
+
+            store.home.devices = (1...10).map { i in
+                makeRoomDevice(index: i, room: String(format: "Room %02d", i), on: i.isMultiple(of: 2))
+            }
+            let tenRoomsHeight = measureHeight()
+            #expect(tenRoomsHeight >= emptyHeight + 210)
+            #expect(tenRoomsHeight <= emptyHeight + 300)
+        }
+    }
+    #endif
 }

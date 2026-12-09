@@ -106,24 +106,35 @@ struct MenuBarView: View {
             }
 
             HStack(spacing: 8) {
-                Button("All On") { store.perform(.power(true), ids: store.lights.filter { $0.supports("powerSwitch") }.map(\.id)) }
-                    .buttonStyle(.bordered).frame(maxWidth: .infinity).disabled(store.devices.isEmpty)
-                Button("All Off") { store.perform(.power(false), ids: store.lights.filter { $0.supports("powerSwitch") }.map(\.id)) }
-                    .buttonStyle(.bordered).frame(maxWidth: .infinity).disabled(store.devices.isEmpty)
+                Button { store.perform(.power(true), ids: store.lights.filter { $0.supports("powerSwitch") }.map(\.id)) } label: {
+                    Text("All On").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered).disabled(store.devices.isEmpty)
+                Button { store.perform(.power(false), ids: store.lights.filter { $0.supports("powerSwitch") }.map(\.id)) } label: {
+                    Text("All Off").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered).disabled(store.devices.isEmpty)
             }
             .controlSize(.small)
 
             HStack(spacing: 8) {
-                Toggle("Daylight", isOn: Binding(get: { store.circadian.enabled }, set: { next in
+                Text("Adaptive Daylight").font(.system(size: 12, weight: .medium))
+                Spacer()
+                Toggle("Adaptive Daylight", isOn: Binding(get: { store.circadian.enabled }, set: { next in
                     store.circadian.configure(enabled: next)
                     if next { store.circadian.applyNow() }
                 }))
-                .toggleStyle(.switch).controlSize(.small).font(.system(size: 12, weight: .medium))
-                Spacer()
-                if let active = store.liveEffects.active {
-                    Button("Stop \(active.config.preset.rawValue.capitalized)") { store.liveEffects.stop() }
-                        .buttonStyle(.bordered).controlSize(.small)
+                .toggleStyle(.switch).labelsHidden().controlSize(.small)
+            }
+
+            if let active = store.liveEffects.active {
+                HStack(spacing: 8) {
+                    Label("\(active.config.preset.rawValue.capitalized) · \(active.targetTitle)", systemImage: "sparkles")
+                        .font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    Spacer()
+                    Button("Stop") { store.liveEffects.stop() }.controlSize(.small)
                 }
+                .padding(8).background(Color.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
             if store.screenSync.isActive {
@@ -143,25 +154,17 @@ struct MenuBarView: View {
 
             if !store.rooms.isEmpty {
                 Divider()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(store.rooms, id: \.self) { room in
-                            let lights = store.lights(in: room).filter { $0.supports("powerSwitch") }
-                            let onCount = lights.filter { $0.power == true }.count
-                            HStack(spacing: 8) {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(room).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                                    Text("\(onCount) of \(lights.count) on").font(.system(size: 10)).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Toggle("", isOn: Binding(get: { onCount > 0 }, set: { store.perform(.power($0), ids: lights.map(\.id)) }))
-                                    .toggleStyle(.switch).labelsHidden().controlSize(.small)
-                                    .disabled(lights.isEmpty)
-                            }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Rooms").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                    if store.rooms.count <= 6 {
+                        roomsList
+                    } else {
+                        ScrollView {
+                            roomsList.padding(.trailing, 4)
                         }
+                        .frame(height: 220)
                     }
                 }
-                .frame(maxHeight: 160)
             }
 
             if !store.home.scenes.isEmpty {
@@ -201,6 +204,33 @@ struct MenuBarView: View {
         }
         .padding(14)
         .frame(width: 330)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var roomsList: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(store.rooms, id: \.self) { room in
+                let lights = store.lights(in: room).filter { $0.supports("powerSwitch") }
+                let onCount = lights.filter { $0.power == true }.count
+                HStack(spacing: 8) {
+                    Button {
+                        navigation.selection = .room(room)
+                        presentMainWindow(openWindow, navigation: navigation)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(room.isEmpty ? "Unassigned" : room).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                            Text("\(onCount) of \(lights.count) on").font(.system(size: 10)).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Toggle("", isOn: Binding(get: { onCount > 0 }, set: { store.perform(.power($0), ids: lights.map(\.id)) }))
+                        .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                        .disabled(lights.isEmpty)
+                }
+            }
+        }
     }
 }
 #endif
