@@ -18,6 +18,7 @@ defaults:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: windows-${{ github.workflow }}-${{ github.ref }}
@@ -27,8 +28,6 @@ jobs:
   windows:
     runs-on: blacksmith-2vcpu-windows-2025
     timeout-minutes: 25
-    env:
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,19 +45,84 @@ jobs:
         run: npm run typecheck
       - name: Offline contracts and loopback HTTP tests
         run: npm test
-      - name: Build unsigned x64 installer
-        run: npm run dist:win -- --publish never
-      - name: Hash installer
+      - name: Build unpacked Windows app
+        run: |
+          npm run build
+          npx electron-builder --win --x64 --dir --publish never
+      - name: Azure Login (OIDC)
+        if: vars.AZURE_SIGNING_ENDPOINT != '' && github.event_name != 'pull_request'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign unpacked Windows executables
+        if: vars.AZURE_SIGNING_ENDPOINT != '' && github.event_name != 'pull_request'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\desktop\release\win-unpacked
+          files-folder-filter: exe
+          files-folder-recurse: true
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Build x64 NSIS installer
+        run: npx electron-builder --win nsis --x64 --prepackaged release/win-unpacked --publish never
+      - name: Sign NSIS installer
+        if: vars.AZURE_SIGNING_ENDPOINT != '' && github.event_name != 'pull_request'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\desktop\release
+          files-folder-filter: exe
+          files-folder-recurse: false
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Regenerate blockmap for signed installer
+        if: vars.AZURE_SIGNING_ENDPOINT != '' && github.event_name != 'pull_request'
+        run: node scripts/rebuild-blockmap.mjs
+      - name: Verify signatures and hash installer
         shell: pwsh
         run: |
-          Get-ChildItem release -Filter *.exe | ForEach-Object {
-            $hash = Get-FileHash -Algorithm SHA256 $_.FullName
-            "$($hash.Hash)  $($_.Name)" | Add-Content release/SHA256SUMS.txt
+          $signed = "${{ vars.AZURE_SIGNING_ENDPOINT != '' && github.event_name != 'pull_request' }}" -eq "true"
+          $installers = @(Get-ChildItem release -Filter *.exe)
+          if ($installers.Count -ne 1) {
+            throw "Expected exactly 1 installer .exe in release/, found $($installers.Count): $($installers.Name -join ', ')"
           }
-      - name: Upload unsigned build for Windows QA
+          $installer = $installers[0]
+          $appExe = Get-Item "release/win-unpacked/Luma.exe"
+          if ($signed) {
+            foreach ($bin in @($appExe.FullName, $installer.FullName)) {
+              $sig = Get-AuthenticodeSignature -FilePath $bin
+              Write-Host "File: $bin"
+              Write-Host "  Status: $($sig.Status) ($($sig.StatusMessage))"
+              Write-Host "  Signer: $($sig.SignerCertificate.Subject)"
+              Write-Host "  Timestamper: $($sig.TimeStamperCertificate.Subject)"
+              if ($sig.Status -ne "Valid") {
+                throw "Invalid Authenticode signature on $bin : $($sig.Status) ($($sig.StatusMessage))"
+              }
+              if ($sig.SignerCertificate.Subject -notlike "*CN=Design X Develop LLC*") {
+                throw "Unexpected signer subject on $bin : $($sig.SignerCertificate.Subject)"
+              }
+              if ($null -eq $sig.TimeStamperCertificate) {
+                throw "Missing timestamp certificate on $bin"
+              }
+            }
+          }
+          Remove-Item -Path release/SHA256SUMS.txt -ErrorAction SilentlyContinue
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $installer.FullName).Hash.ToLowerInvariant()
+          "$hash  $($installer.Name)" | Set-Content -Path release/SHA256SUMS.txt -Encoding ascii
+          Get-Content release/SHA256SUMS.txt
+      - name: Upload Windows build artifact
         uses: actions/upload-artifact@v7
         with:
-          name: luma-windows-x64-unsigned
+          name: luma-windows-x64-${{ vars.AZURE_SIGNING_ENDPOINT != '' && github.event_name != 'pull_request' && 'signed' || 'unsigned' }}
           path: |
             desktop/release/*.exe
             desktop/release/*.exe.blockmap
