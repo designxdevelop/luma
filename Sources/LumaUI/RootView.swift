@@ -239,11 +239,24 @@ struct RootView: View {
         .overlay(alignment: .bottom) { Divider() }
     }
 
+    /// iPhone has no Activity tab, so there the page opens on top, as it does from Settings.
+    @ViewBuilder private var viewActivity: some View {
+        if isCompact { NavigationLink("View Activity") { ActivityView(store: store).background(Color.canvas) } }
+        else if navigation.selection != .page(.activity) { Button("View Activity") { navigation.selection = .page(.activity) } }
+    }
+    private var isCompact: Bool {
+        #if os(iOS)
+        sizeClass == .compact
+        #else
+        false
+        #endif
+    }
+
     private func noticeBanner(_ notice: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
             Text(notice).font(.system(size: 12)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-            if navigation.selection != .page(.activity) { Button("View Activity") { navigation.selection = .page(.activity) }.controlSize(.small) }
+            viewActivity.controlSize(.small)
             Button { store.notice = nil } label: { Image(systemName: "xmark") }
                 .buttonStyle(.borderless).help("Dismiss").accessibilityLabel("Dismiss message")
         }
