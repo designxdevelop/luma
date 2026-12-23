@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 import Testing
 import LumaCore
@@ -46,6 +47,36 @@ import LumaCore
                 }
             }
         }
+    }
+
+    @Test func whiteTextReadsOnAWhitePicture() {
+        let gray = Int(255 * (1 - PictureShade.opacity))
+        #expect(1.05 / (luminance(gray << 16 | gray << 8 | gray) + 0.05) >= 4.5)
+    }
+
+    /// A picture made for a scene stays with it across launches until it is removed.
+    @Test func artworkIsKeptPerScene() throws {
+        let folder = testFolder(), scene = UUID(), file = folder.appending(path: "new.png")
+        // Starts as a demo because a real home reads the Keychain.
+        func launch() -> HomeStore { let store = HomeStore(demo: true, screenSyncDefaults: nil, folder: folder); store.demo = false; return store }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let context = try #require(CGContext(data: nil, width: 8, height: 4, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let picture = try #require(context.makeImage()), output = try #require(CGImageDestinationCreateWithURL(file as CFURL, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(output, picture, nil)
+        #expect(CGImageDestinationFinalize(output))
+
+        let store = launch()
+        #expect(store.artwork(for: scene) == nil)
+        try store.saveArtwork(from: file, for: scene)
+        #expect(store.artwork(for: scene)?.width == 8 && store.artwork(for: UUID()) == nil)
+        #expect(launch().artwork(for: scene)?.width == 8)
+
+        try Data("not a picture".utf8).write(to: file)
+        #expect(throws: LumaError.self) { try store.saveArtwork(from: file, for: scene) }
+        #expect(launch().artwork(for: scene) != nil) // the old one is still there
+
+        store.removeArtwork(for: scene)
+        #expect(store.artwork(for: scene) == nil && launch().artwork(for: scene) == nil)
     }
 
     @Test func everyHillReachesTheBottomEdge() {

@@ -72,6 +72,8 @@ struct ScenesView: View {
     @State private var exporting: SceneFile?
     @State private var showExporter = false
     @State private var browsingGovee = false
+    @State private var painting: LightScene?
+    @State private var showPlayground = false
 
     var body: some View {
         let scenes = store.home.scenes
@@ -96,6 +98,10 @@ struct ScenesView: View {
         .sheet(isPresented: $showNew) { NewSceneSheet(store: store) }
         .sheet(item: $editor) { SceneEditor(store: store, scene: $0) }
         .sheet(isPresented: $browsingGovee) { GoveeSceneBrowser(store: store) }
+        .artworkSheet(isPresented: $showPlayground, scene: painting) { url in
+            guard let painting else { return }
+            do { try store.saveArtwork(from: url, for: painting.id); errorText = nil } catch { errorText = error.localizedDescription }
+        }
         .confirmationDialog(deleting.map { "Delete “\($0.name)”?" } ?? "Delete scene?",
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { scene in
@@ -209,7 +215,7 @@ struct ScenesView: View {
         let running = store.runningSceneID == scene.id
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return VStack(spacing: 0) {
-            SceneArt(scene).frame(height: 151)
+            SceneArt(scene, picture: store.artwork(for: scene.id)).frame(height: 151)
             // Title and actions share a row; a long name or large text puts the actions below.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 0) { sceneTitle(scene, running: running); Spacer(minLength: 8); runButton(scene, running: running); sceneMenu(scene) }
@@ -264,6 +270,10 @@ struct ScenesView: View {
     @ViewBuilder private func sceneActions(_ scene: LightScene) -> some View {
         Button("Edit…", systemImage: "pencil") { editor = scene }
         Button("Duplicate", systemImage: "plus.square.on.square") { duplicate(scene) }
+        if #available(iOS 18.4, macOS 15.4, *) { CreateArtworkButton { painting = scene; showPlayground = true } }
+        if store.artwork(for: scene.id) != nil {
+            Button("Use Original Artwork", systemImage: "arrow.counterclockwise") { store.removeArtwork(for: scene.id) }
+        }
         Button("Export…", systemImage: "square.and.arrow.up") { exportScene(scene) }
         Divider()
         Button("Delete…", systemImage: "trash", role: .destructive) { deleting = scene }
@@ -323,6 +333,7 @@ struct ScenesView: View {
     private func delete(_ scene: LightScene) {
         store.home.scenes.removeAll { $0.id == scene.id }
         store.home.schedules.removeAll { $0.sceneID == scene.id }
+        store.removeArtwork(for: scene.id)
         store.persist()
     }
 

@@ -400,18 +400,20 @@ private struct ScenePoster: View {
         let running = store.runningSceneID == scene.id
         let blocked = store.runningSceneID != nil && !running
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let picture = store.artwork(for: scene.id)
         Button {
             if running { store.stopScene() }
             else { do { try store.runScene(scene) } catch { store.log(error.localizedDescription, error: true) } }
         } label: {
-            SceneArt(scene, poster: true).frame(height: height)
+            SceneArt(scene, poster: true, picture: picture).frame(height: height)
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(scene.name).scaledFont(17, .bold)
                         Text(running ? "Running · \(PlatformCopy.tapVerb.lowercased()) to stop" : "^[\(Set(scene.steps.map(\.deviceID)).count) light](inflect: true)").scaledFont(13, .medium)
                     }
                     .lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(.white)
-                    .padding(.horizontal, 12).padding(.bottom, 9)
+                    .padding(.horizontal, 12).padding(.bottom, 9).frame(maxWidth: .infinity, alignment: .leading)
+                    .background { if picture != nil { PictureShade() } }
                 }
                 .overlay(alignment: .topTrailing) {
                     Image(systemName: running ? "stop.fill" : "play.fill").font(.system(size: 9)).foregroundStyle(Color(rgb: 0x242229)).offset(x: running ? 0 : 1)

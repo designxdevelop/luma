@@ -29,21 +29,40 @@ nonisolated enum Landscape: CaseIterable {
         case .city: .city
         }
     }
+
+    /// The same place in words, for Image Playground.
+    var prompt: String {
+        switch self {
+        case .dunes: "desert dunes at sunset"
+        case .peaks: "snowy mountain peaks with sun rays"
+        case .night: "hills under a night sky with a moon and stars"
+        case .sea: "the sun setting over a calm sea"
+        case .forest: "hills with a pine forest"
+        case .city: "a city skyline at dusk"
+        }
+    }
 }
 
-/// A scene's landscape. Purely decorative: name the scene next to it.
+/// A scene's landscape, or the picture made for it. Purely decorative: name the scene next to it.
 struct SceneArt: View {
     let landscape: Landscape
     var tints: [Int] = []
     /// Posters are short and carry text, so their sun is smaller and higher.
     var poster = false
+    var picture: CGImage?
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        let scenery = landscape.scenery, tints = tints, poster = poster
-        // @Sendable: SwiftUI may draw off the main thread during an animation.
-        Canvas(opaque: true) { @Sendable context, size in
-            scenery.draw(in: &context, size: size, tints: tints, poster: poster)
+        ZStack {
+            if let picture {
+                Color.clear.overlay { Image(decorative: picture, scale: 1).resizable().scaledToFill() }.clipped()
+            } else {
+                let scenery = landscape.scenery, tints = tints, poster = poster
+                // @Sendable: SwiftUI may draw off the main thread during an animation.
+                Canvas(opaque: true) { @Sendable context, size in
+                    scenery.draw(in: &context, size: size, tints: tints, poster: poster)
+                }
+            }
         }
         .overlay {
             if let grain { Image(decorative: grain, scale: displayScale).resizable(resizingMode: .tile).interpolation(.none) }
@@ -52,8 +71,8 @@ struct SceneArt: View {
     }
 }
 extension SceneArt {
-    init(_ scene: LightScene, poster: Bool = false) {
-        self.init(landscape: Landscape(symbol: scene.symbol), tints: scene.artTints, poster: poster)
+    init(_ scene: LightScene, poster: Bool = false, picture: CGImage?) {
+        self.init(landscape: Landscape(symbol: scene.symbol), tints: scene.artTints, poster: poster, picture: picture)
     }
 }
 

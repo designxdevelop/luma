@@ -77,6 +77,9 @@ struct ActivityEntry: Identifiable {
     /// Tests pass a temporary folder: home, sidecars, activity log, floor plans and doorbell settings all live there.
     private let folderOverride: URL?
     var storageFolder: URL { storage.folder }
+    /// Scene pictures read so far (nil: the scene has none), and a count that redraws them. See SceneArtwork.swift.
+    @ObservationIgnored var loadedArtwork: [UUID: CGImage?] = [:]
+    var artworkRevision = 0
     private let screenSyncDefaults: UserDefaults?
     private var shuttingDown = false
     private(set) var cloud: GoveeCloud?
