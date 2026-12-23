@@ -6,10 +6,13 @@ import LumaCore
 @MainActor private final class FakeCloud: CloudSyncExchanging {
     var account = "one"
     var ledger = SyncLedger(account: "one", writer: "server")
+    var switchAfterFetch = false
     var fail = false
     var uploads: [SyncMutation] = []
     func accountID() async throws -> String { account }
-    func exchange(_ pending: [SyncMutation]) async throws -> [SyncMutation] {
+    func exchange(_ pending: [SyncMutation], expectedAccount: String) async throws -> [SyncMutation] {
+        guard account == expectedAccount else { throw CloudSyncTransport.Failure.accountChanged }
+        if switchAfterFetch { account = "two" }
         if fail { throw CocoaError(.fileReadUnknown) }
         uploads += pending
         ledger.merge(pending, account: "one")
@@ -18,6 +21,18 @@ import LumaCore
 }
 
 @MainActor struct CloudSyncCoordinatorTests {
+    @Test func accountChangeDuringBootstrapDoesNotApplyOrPersist() async {
+        let folder = testFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cloud = FakeCloud()
+        cloud.switchAfterFetch = true
+        let sync = CloudSyncCoordinator(folder: folder, transport: cloud, snapshot: { [:] },
+            apply: { _ in Issue.record("Applied records from a different account") }, status: { _ in })
+        await sync.exchange()
+        #expect(sync.account == nil)
+        #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "icloud-sync.json").path))
+    }
+
     @Test func offlineDeletionSurvivesRestartAndAccountChangeNeverUploads() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -94,8 +94,8 @@ struct LightsView: View {
                     Label(store.scanning ? "Looking…" : "Find Lights", systemImage: "dot.radiowaves.left.and.right")
                 }
                 .buttonStyle(.slab)
-                .disabled(store.scanning || store.demo)
-                .help(store.demo ? "Leave the demo home to find real lights." : "Look for LAN-enabled Govee lights on this Wi-Fi network")
+                .disabled(store.scanning)
+                .help(store.demo ? "Find a sample lamp without scanning your network." : "Look for LAN-enabled Govee lights on this Wi-Fi network")
             }
             .padding(.bottom, 20)
         }

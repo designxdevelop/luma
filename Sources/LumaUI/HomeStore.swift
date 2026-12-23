@@ -14,6 +14,8 @@ struct ActivityEntry: Identifiable {
     var iCloudStatus = "Checking iCloud…"
     /// Internal so tests can attach one with a fake transport.
     var configurationSync: CloudSyncCoordinator?
+    private let useSignedCloud: Bool
+    private let syncTransport: (any CloudSyncExchanging)?
     private var scheduleOwners: [UUID: String] = [:]
     /// Explicit primary/fallback per schedule. Absent = legacy single-installation schedule.
     private(set) var coordinations: [UUID: ScheduleCoordination] = [:]
@@ -151,7 +153,10 @@ struct ActivityEntry: Identifiable {
     /// Tests build their own stores and must not touch this: it reads the real home and Keychain.
     static let shared = HomeStore()
 
-    init(demo demoOverride: Bool? = nil, cloud: GoveeCloud? = nil, screenSyncDefaults: UserDefaults? = .standard, folder: URL? = nil) {
+    init(demo demoOverride: Bool? = nil, cloud: GoveeCloud? = nil, screenSyncDefaults: UserDefaults? = .standard, folder: URL? = nil,
+         syncTransport: (any CloudSyncExchanging)? = nil) {
+        self.syncTransport = syncTransport
+        useSignedCloud = demoOverride == nil && syncTransport == nil && CloudAvailability.isEntitled
         let isDemo = demoOverride ?? CommandLine.arguments.contains("--demo")
         demo = isDemo
         folderOverride = folder
@@ -203,16 +208,26 @@ struct ActivityEntry: Identifiable {
         screenSync.observeSystem()
         if !canSave, let notice { log(notice, error: true) }
         if !canSaveSchedules { log("Schedule owner or failover settings could not be read and have been preserved at \(storage.folder.path). Local schedules won't run and iCloud sync is paused until they can be read.", error: true) }
+        startCloudSync()
+        attachScheduleSync(scheduleSync)
+        if !isDemo && canSave { scheduleSync.start() }
+        doorbell.attach(self)
+        attachEngines()
+    }
+
+    private func startCloudSync() {
         // CloudKit traps without the entitlement, so nothing CloudKit is created
         // unless this signed build carries the Luma container (ad-hoc and simulator builds stay local).
-        if !isDemo && demoOverride == nil && CloudAvailability.isEntitled {
-            let sync = CloudSyncCoordinator(folder: storage.folder,
+        guard !demo, configurationSync == nil else { return }
+        if useSignedCloud || syncTransport != nil {
+            iCloudStatus = "Checking iCloud…"
+            let sync = CloudSyncCoordinator(folder: storage.folder, transport: syncTransport ?? CloudSyncTransport(),
                 snapshot: { [weak self] in try self?.syncSnapshot() ?? [:] },
                 apply: { [weak self] in try self?.applySync($0) },
                 status: { [weak self] message in
                     guard let self else { return }
                     self.iCloudStatus = message
-                    if !self.cloudConnected && !self.busy && Date() >= self.cloudRetry.at {
+                    if self.useSignedCloud && !self.cloudConnected && !self.busy && Date() >= self.cloudRetry.at {
                         Task { [weak self] in
                             guard let self, let key = try? SecretStore.read("govee-api-key"), self.retryCloudInBackground(key: key) else { return }
                             await self.connectCloud(key: key, background: true)
@@ -220,18 +235,15 @@ struct ActivityEntry: Identifiable {
                     }
                 })
             configurationSync = sync; sync.start()
+            guard useSignedCloud else { return }
             let coordinator = ScheduleCoordinator(device: installationID, store: CloudScheduleLeaseStore(), host: self,
                                                   file: storage.folder.appending(path: "schedule-runs.json"))
             coordinator.expectedAccount = { [weak sync] in sync?.account }
             coordinator.onStatus = { [weak self, weak coordinator] in self?.scheduleStatus = coordinator?.status ?? [:] }
             scheduleCoordinator = coordinator
-        } else if !isDemo {
+        } else {
             iCloudStatus = "iCloud sync needs a signed build with Luma's iCloud container."
         }
-        attachScheduleSync(scheduleSync)
-        if !isDemo && canSave { scheduleSync.start() }
-        doorbell.attach(self)
-        attachEngines()
     }
 
     /// Connects schedule sync to this home. Tests attach one with in-memory secrets.
@@ -366,7 +378,7 @@ struct ActivityEntry: Identifiable {
     }
     /// `background` retries log failures without raising the notice banner.
     func connectCloud(key: String, background: Bool = false) async {
-        guard !busy else { return }
+        guard !demo, !busy else { return }
         busy = true; defer { busy = false }
         do {
             let value: String
@@ -377,8 +389,8 @@ struct ActivityEntry: Identifiable {
             let client = GoveeCloud(apiKey: value)
             Task { await client.prewarm() }
             let found = try await client.devices(priority: .interactive)
+            guard !demo, !Task.isCancelled else { return }
             try SecretStore.save(value, account: "govee-api-key")
-            if demo { leaveDemo() }
             cloud = client; cloudConnected = true; cloudRetry = (.distantPast, 30, nil)
             for device in found { merge(device) }
             persist(); log("Connected Govee cloud. Found \(found.count) lights.")
@@ -423,15 +435,32 @@ struct ActivityEntry: Identifiable {
         }
     }
     func disconnectCloud() {
+        guard !demo else { return }
         cloud = nil; cloudConnected = false
         do { try SecretStore.delete("govee-api-key"); log("Cloud disconnected and API key removed.") }
         catch { log(error.localizedDescription, error: true) }
     }
-    func discover() { fastDiscoverLAN() }
+    func discover() {
+        if demo { refreshDemoLights(local: true) }
+        else { fastDiscoverLAN() }
+    }
+
+    /// Use the normal merge path without assigning a routable address or replacing user edits.
+    func refreshDemoLights(local: Bool) {
+        guard demo, let lamp = home.devices.first(where: { $0.id == "demo-floor" && $0.isDemo }) else { return }
+        let id = local ? "demo-lan" : "demo-cloud"
+        var light = home.devices.first(where: { $0.id == id }) ?? LightDevice(
+            id: id, sku: "Demo lamp", name: local ? "Window lamp" : "Reading lamp",
+            capabilities: lamp.capabilities, power: true, brightness: 55, rgb: 0xFFB66A, isDemo: true)
+        light.online = true
+        light.lastSeen = .now
+        merge(light)
+        log("Demo: refreshed \(light.name) via simulated \(local ? "Wi-Fi" : "cloud") discovery.")
+    }
 
     func fastDiscoverLAN() {
         guard !scanning else { return }
-        if demo { log("Demo mode: LAN discovery is disabled. Leave demo to discover real lights."); return }
+        guard !demo else { return }
         do {
             try startLAN()
             let knownIPs = home.devices.compactMap(\.lastKnownIP)
@@ -710,7 +739,7 @@ struct ActivityEntry: Identifiable {
     func startLAN() throws {
         try lan.start(onDevice: { [weak self] incoming in self?.lanStatus(incoming) }, onError: { [weak self] message in self?.log(message, error: true) })
     }
-    func lanStatus(_ incoming: LightDevice) { merge(incoming); lanMedianRTTMs = lan.medianRTTMs; persistTelemetry() }
+    func lanStatus(_ incoming: LightDevice) { guard !demo else { return }; merge(incoming); lanMedianRTTMs = lan.medianRTTMs; persistTelemetry() }
     func perform(_ command: CapabilityCommand, ids: [String], yieldEngines: Bool = true) {
         for id in ids {
             do { enqueue(try prepare(command, deviceID: id, coalescible: true, yieldEngines: yieldEngines)) }
@@ -835,6 +864,20 @@ struct ActivityEntry: Identifiable {
 
     /// Reads the device list and returns a preview. Never changes the home by itself.
     func previewGoveeHomeImport() async throws -> GoveeHomeImport.Plan {
+        if demo {
+            let data = Data(#"""
+            {"devices":[
+                {"device":"demo-desk","sku":"Demo light bars","groupId":1,"deviceName":"Desk lights"},
+                {"device":"demo-tv","sku":"Demo TV backlight","groupId":2,"deviceName":"TV backlight"},
+                {"device":"demo-cloud","sku":"Demo lamp","groupId":1,"deviceName":"Reading lamp"},
+                {"device":"demo-lan","sku":"Demo lamp","groupId":2,"deviceName":"Window lamp"}
+            ],"groups":[{"groupId":1,"groupName":"Study"},{"groupId":2,"groupName":"Living room"}]}
+            """#.utf8)
+            var plan = try previewImport(data)
+            plan.groups = accountGroups
+            plan.automations = accountAutomations
+            return plan
+        }
         guard let token = try SecretStore.read(Self.accountTokenKey) else { accountSignedIn = false; throw GoveeAccount.SessionExpired() }
         if let expires = try SecretStore.read(Self.accountExpiryKey).flatMap(Double.init), Date(timeIntervalSince1970: expires) < .now {
             signOutOfGoveeHome(); throw GoveeAccount.SessionExpired()
@@ -854,6 +897,7 @@ struct ActivityEntry: Identifiable {
 
     /// Refreshes only the DreamView/control groups, for the DreamView card.
     func refreshAccountGroups() async throws {
+        guard !demo else { return }
         guard let token = try SecretStore.read(Self.accountTokenKey) else { accountSignedIn = false; throw GoveeAccount.SessionExpired() }
         do { accountGroups = try GoveeHomeImport.parseGroups(await account().groups(token: token)); persist() }
         catch let error as GoveeAccount.SessionExpired { signOutOfGoveeHome(); throw error }
@@ -875,6 +919,7 @@ struct ActivityEntry: Identifiable {
     }
 
     func signOutOfGoveeHome() {
+        guard !demo else { return }
         do {
             try SecretStore.delete(Self.accountTokenKey); try SecretStore.delete(Self.accountExpiryKey)
             accountSignedIn = false; accountEntries = [:]; accountGroups = []; accountAutomations = []; persist()
@@ -1191,8 +1236,15 @@ struct ActivityEntry: Identifiable {
         lan.stop(); timerTask?.cancel(); sceneTask?.cancel(); scanTask?.cancel(); reconnectTask?.cancel(); stopCommands()
     }
     func loadDemo() {
+        reconnectTask?.cancel(); cloudSweepTask?.cancel(); scanTask?.cancel()
+        scanning = false
+        lan.stop()
+        accountEntries = [:]
+        home = SavedHome()
         liveEffects.stop(); transitions.shutdown(); circadian.configure(enabled: false)
         configurationSync?.stop(); configurationSync = nil
+        scheduleCoordinator?.cancel(); scheduleCoordinator = nil
+        scheduleStatus = [:]
         // Explore Demo can enter from a real home with a chosen or running
         // capture. Detach first so demo content and tuning remain isolated.
         screenSync.usePreferences(nil)
@@ -1242,9 +1294,21 @@ struct ActivityEntry: Identifiable {
         liveEffects.stop(); transitions.shutdown(); circadian.configure(enabled: false)
         flushTelemetry(); screenSync.usePreferences(screenSyncDefaults); stopWebhooks(); stopScene(); stopCommands(); webhookToken = ""; demo = false
         restorePoint = nil
+        accountEntries = [:]
+        home = SavedHome()
         do { home = try storage.load(); for i in home.devices.indices { home.devices[i].ip = nil; home.devices[i].online = nil } }
         catch { canSave = false; log("Saved home could not be loaded. Your file was preserved.", error: true) }
         accountGroups = home.goveeHomeGroups ?? []; accountAutomations = home.goveeHomeAutomations ?? []
+        // Never project sample floor plans or schedule ownership into the real ledger.
+        floorPlans = []
+        do { floorPlans = try floorPlanStorage.load(); canSaveFloorPlans = true }
+        catch { canSaveFloorPlans = false; log("Could not read floor plans. Existing files have been preserved.", error: true) }
+        do {
+            scheduleOwners = try Self.readIfPresent([UUID: String].self, storage.folder.appending(path: "schedule-owners.json")) ?? [:]
+            coordinations = try Self.readIfPresent([UUID: ScheduleCoordination].self, storage.folder.appending(path: "schedule-coordination.json")) ?? [:]
+            canSaveSchedules = true
+        } catch { canSaveSchedules = false }
+        startCloudSync()
         log("Demo closed. Connect your Govee account or discover LAN lights.")
         doorbell.attach(self)
         attachEngines()

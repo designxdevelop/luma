@@ -6,7 +6,67 @@ import LumaCore
 /// A fresh, not-yet-created temp folder for a test store, so no test reads or writes the real Luma folder.
 func testFolder() -> URL { FileManager.default.temporaryDirectory.appending(path: "luma-tests/\(UUID().uuidString)") }
 
+@MainActor private final class DemoExitCloud: CloudSyncExchanging {
+    var uploaded: [SyncMutation] = []
+    func accountID() async throws -> String { "test-account" }
+    func exchange(_ pending: [SyncMutation], expectedAccount: String) async throws -> [SyncMutation] {
+        uploaded += pending
+        return uploaded
+    }
+}
+
 @MainActor struct HomeWorkflowTests {
+    @Test func leavingDemoResumesSyncWithOnlyTheSavedHome() async throws {
+        let folder = testFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var saved = SavedHome()
+        saved.devices = [.init(id: "real", sku: "H1", name: "Lamp", room: "Office")]
+        try HomeStorage(folder: folder).save(saved)
+        let cloud = DemoExitCloud()
+        let store = HomeStore(demo: true, folder: folder, syncTransport: cloud)
+        defer { store.shutdown() }
+        for _ in 0..<2 {
+            #expect(store.configurationSync == nil)
+            #expect(!store.home.scenes.isEmpty)
+            store.leaveDemo()
+            let sync = try #require(store.configurationSync)
+            await sync.exchange()
+            #expect(sync.account == "test-account")
+            #expect(cloud.uploaded.contains { $0.field == "room" })
+            #expect(!cloud.uploaded.contains { $0.entity.hasPrefix("scene:") })
+            store.demo = true
+            store.loadDemo()
+        }
+    }
+
+    @Test func sampleDiscoveryAndAccountImportStayInDemo() async throws {
+        let folder = testFolder()
+        let store = HomeStore(demo: true, folder: folder)
+        defer { store.shutdown() }
+        let count = store.home.devices.count
+        for _ in 0..<2 {
+            store.refreshDemoLights(local: false)
+            store.discover()
+        }
+        #expect(store.home.devices.count == count + 2)
+        #expect(store.home.devices.allSatisfy { $0.isDemo && $0.ip == nil })
+        #expect(!store.scanning && !store.cloudConnected && !store.accountSignedIn)
+        let plan = try await store.previewGoveeHomeImport()
+        #expect(plan.groups.first?.isDreamView == true)
+        #expect(plan.automations.first?.name == "Good Morning")
+        #expect(plan.changes.filter(\.selectedByDefault).count == 2)
+        store.applyRoomImport(plan.changes)
+        store.discover()
+        store.refreshDemoLights(local: false)
+        let refreshed = try await store.previewGoveeHomeImport()
+        #expect(refreshed.changes.isEmpty)
+        #expect(store.home.devices.first { $0.id == "demo-cloud" }?.room == "Study")
+        #expect(store.home.devices.first { $0.id == "demo-lan" }?.room == "Living room")
+        store.leaveDemo()
+        #expect(store.home.devices.isEmpty && store.accountEntries.isEmpty)
+        #expect(store.accountGroups.isEmpty && store.accountAutomations.isEmpty)
+    }
+
     @Test func webhookActionExecutesAndExposesRunStatus() async throws {
         let store = HomeStore(demo: true, folder: testFolder()); defer { store.shutdown() }
         for index in store.home.devices.indices where store.home.devices[index].room == "Living room" {
