@@ -17,6 +17,15 @@ enum Page: String, CaseIterable {
         case .daylight: "sun.horizon"
         }
     }
+    /// The phone's tabs use filled symbols, like the system's own apps.
+    var tabIcon: String {
+        switch self {
+        case .lights: "house.fill"
+        case .scenes: "rectangle.stack.fill"
+        case .settings: "gearshape.fill"
+        default: icon
+        }
+    }
     var shortcut: KeyEquivalent {
         switch self {
         case .lights: "1"
@@ -45,6 +54,7 @@ struct RootView: View {
     @Bindable var navigation: LumaNavigation
     @State private var connecting = CommandLine.arguments.contains("--connect")
     @AppStorage("appearance") private var appearance = Appearance.system
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -70,7 +80,7 @@ struct RootView: View {
             // Activity and Screen Sync live under Settings › Advanced.
             ForEach([Page.lights, .scenes, .automations, .settings], id: \.self) { page in
                 NavigationStack { pageContent(.page(page)) }
-                    .tabItem { Label(page == .lights ? "Home" : page.rawValue, systemImage: page == .lights ? "house" : page.icon) }
+                    .tabItem { Label(page == .lights ? "Home" : page.rawValue, systemImage: page.tabIcon) }
                     .badge(problemBadge(for: page))
                     .tag(page)
             }
@@ -137,6 +147,7 @@ struct RootView: View {
             }
         }
         .listStyle(.sidebar)
+        .tint(.lumaAccentFill) // behind the selected row's white label
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: 9) {
                 Image(systemName: "lightbulb.led.wide.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
@@ -228,29 +239,23 @@ struct RootView: View {
     // MARK: Banners
 
     private var demoBanner: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "sparkles").foregroundStyle(Color.lumaAccent)
-            Text("You're exploring a demo home. These are sample lights; nothing real is controlled.").font(.system(size: 12))
-            Spacer()
-            Button("Leave Demo") { store.leaveDemo(); connecting = true }.controlSize(.small)
+        StatusCard(title: "Demo home", detail: "These are sample lights; nothing real is controlled.", icon: "sparkles") {
+            Button("Leave Demo") { store.leaveDemo(); connecting = true }.buttonStyle(.pill)
         }
-        .padding(.horizontal, 20).padding(.vertical, 8)
-        .background(Color.lumaAccent.opacity(0.1))
-        .overlay(alignment: .bottom) { Divider() }
+        .padding(.horizontal, pageMargin).padding(.vertical, 6)
     }
 
     private func noticeBanner(_ notice: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
-            Text(notice).font(.system(size: 12)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-            if navigation.selection != .page(.activity) { Button("View Activity") { navigation.selection = .page(.activity) }.controlSize(.small) }
-            Button { store.notice = nil } label: { Image(systemName: "xmark") }
-                .buttonStyle(.borderless).help("Dismiss").accessibilityLabel("Dismiss message")
+        StatusCard(title: notice, icon: "exclamationmark.triangle.fill", tint: .warning, stacked: true) {
+            Button("Dismiss") { store.notice = nil }.buttonStyle(SlabButtonStyle(fill: .canvas, radius: 22, wide: true))
+                .accessibilityLabel("Dismiss message")
+            if navigation.selection != .page(.activity) {
+                Button("View Activity") { navigation.selection = .page(.activity) }.buttonStyle(SlabButtonStyle(fill: .canvas, radius: 22, wide: true))
+            }
         }
-        .padding(.horizontal, 20).padding(.vertical, 10)
-        .background(Color.warning.opacity(0.1))
-        .overlay(alignment: .bottom) { Divider() }
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .textSelection(.enabled)
+        .padding(.horizontal, pageMargin).padding(.vertical, 6)
+        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
     }
 }
 
