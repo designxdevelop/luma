@@ -77,7 +77,7 @@ struct LiveEffectsView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionHeader("Frame delivery")
                         if selected.isEmpty {
-                            Text("No color lights in this target.").foregroundStyle(.secondary)
+                            Text("No color lights in this target.").foregroundStyle(Color.inkSecondary)
                         }
                         ForEach(selected) { light in
                             HStack {
@@ -89,7 +89,7 @@ struct LiveEffectsView: View {
                         }
                         if playable.contains(where: { !$0.isDemo && $0.supportsMultiZoneLAN }) {
                             Text("Multi-zone lights receive per-LED Razer frames over LAN at \(effects.fps.formatted()) fps.")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(Color.inkSecondary)
                         }
                     }
                 }

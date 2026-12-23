@@ -90,7 +90,7 @@ struct SleepWakeSheet: View {
                     Text(kind == .sleepFade ? "\(plan.brightness)%" : "1%")
                     Spacer()
                     Text(kind == .sleepFade ? "Off in \(minutes) min" : "\(plan.brightness)% in \(minutes) min")
-                }.font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                }.font(.caption).monospacedDigit().foregroundStyle(Color.inkSecondary)
             }
         }
     }

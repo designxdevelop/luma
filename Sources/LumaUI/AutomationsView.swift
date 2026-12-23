@@ -40,7 +40,7 @@ struct AutomationsView: View {
             }
             ForEach(store.home.schedules) { scheduleRow($0) }
             Text(store.scheduleSync.role == .paired ? "Schedules run on \(store.scheduleSync.client?.runner?.name ?? "the paired computer"), even while Luma is closed here. Missed times are skipped." : PlatformCopy.scheduleNote)
-                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -58,7 +58,7 @@ struct AutomationsView: View {
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("Repeat on").font(.system(size: 12)).foregroundStyle(.secondary)
+                        Text("Repeat on").font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
                         Spacer()
                         Menu("Presets") {
                             Button("Every Day") { weekdays = Set(1...7) }
@@ -79,8 +79,8 @@ struct AutomationsView: View {
                     Button("Add Schedule", systemImage: "plus") { addSchedule() }
                         .prominentButton()
                         .disabled(selectedScene == nil || weekdays.isEmpty)
-                    if selectedScene == nil { Text("Choose a scene to schedule.").font(.system(size: 12)).foregroundStyle(.secondary) }
-                    else if weekdays.isEmpty { Text("Pick at least one day.").font(.system(size: 12)).foregroundStyle(.secondary) }
+                    if selectedScene == nil { Text("Choose a scene to schedule.").font(.system(size: 12)).foregroundStyle(Color.inkSecondary) }
+                    else if weekdays.isEmpty { Text("Pick at least one day.").font(.system(size: 12)).foregroundStyle(Color.inkSecondary) }
                     else if let addedMessage { InlineMessage(text: addedMessage, isError: false) }
                 }
                 .task(id: addedMessage) { if addedMessage != nil { try? await Task.sleep(for: .seconds(4)); addedMessage = nil } }
@@ -106,7 +106,7 @@ struct AutomationsView: View {
                     } else {
                         Label("Scene was deleted", systemImage: "exclamationmark.triangle.fill").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.warning)
                     }
-                    Text(daysSummary(schedule.weekdays)).font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(daysSummary(schedule.weekdays)).font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
                     failoverMenu(schedule)
                 }
                 .opacity(schedule.enabled ? 1 : 0.55)
@@ -114,7 +114,7 @@ struct AutomationsView: View {
                 VStack(alignment: .trailing, spacing: 3) {
                     Text(timeText).font(.system(size: 17, weight: .semibold)).monospacedDigit()
                     Text(statusText(schedule))
-                        .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).lineLimit(1)
                 }
                 .opacity(schedule.enabled ? 1 : 0.55)
                 Menu {
@@ -165,7 +165,7 @@ struct AutomationsView: View {
             .menuStyle(.button).buttonStyle(.borderless).fixedSize().font(.system(size: 12)).disabled(!store.coordinatedSchedulingAvailable && coordination == nil)
             .accessibilityLabel("Schedule failover: \(summary)")
             if let status = store.scheduleStatus[schedule.id] {
-                Text(status).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                Text(status).font(.system(size: 11)).foregroundStyle(Color.inkSecondary).lineLimit(2)
             }
         }
     }
@@ -230,7 +230,7 @@ struct AutomationsView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     serverStatusRow
                     Text("A webhook server lets other apps on this \(PlatformCopy.device)\(store.home.allowLAN ? " and your local network" : "") run scenes and control your lights. Every request needs the access token below.")
-                        .font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 13)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                     endpointBlock
                     tokenRow
                     Divider()
@@ -245,16 +245,16 @@ struct AutomationsView: View {
 
     private var serverStatusRow: some View {
         HStack(spacing: 12) {
-            Image(systemName: "bolt.horizontal.circle.fill").font(.system(size: 26)).foregroundStyle(store.webhookRunning ? Color.success : Color.secondary).accessibilityHidden(true)
+            Image(systemName: "bolt.horizontal.circle.fill").font(.system(size: 26)).foregroundStyle(store.webhookRunning ? Color.success : Color.inkSecondary).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text("Webhook server").font(.system(size: 14, weight: .semibold))
                     if store.webhookRunning { StatusPill(text: "Running", icon: "checkmark", tint: .success) }
                     else if hasServerError { StatusPill(text: "Problem", icon: "exclamationmark.triangle.fill", tint: .danger) }
-                    else { StatusPill(text: "Stopped", tint: .secondary) }
+                    else { StatusPill(text: "Stopped", tint: .inkSecondary) }
                 }
                 if store.webhookStatus != "Stopped" {
-                    Text(store.webhookStatus).font(.system(size: 12)).foregroundStyle(hasServerError ? Color.danger : .secondary)
+                    Text(store.webhookStatus).font(.system(size: 12)).foregroundStyle(hasServerError ? Color.danger : .inkSecondary)
                 }
             }
             Spacer(minLength: 12)
@@ -268,33 +268,33 @@ struct AutomationsView: View {
 
     private var endpointBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Address").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+            Text("Address").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.inkSecondary)
             CodeBlock(text: baseURL, copyLabel: "Copy address")
-            if store.home.allowLAN { Text("Other devices can use this \(PlatformCopy.device)’s LAN address or its .local name instead of 127.0.0.1. The certificate lists them and is replaced if they change, so export it again after a network change.").font(.system(size: 12)).foregroundStyle(.secondary) }
-            Text("HTTPS certificate").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).padding(.top, 6)
+            if store.home.allowLAN { Text("Other devices can use this \(PlatformCopy.device)’s LAN address or its .local name instead of 127.0.0.1. The certificate lists them and is replaced if they change, so export it again after a network change.").font(.system(size: 12)).foregroundStyle(Color.inkSecondary) }
+            Text("HTTPS certificate").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.inkSecondary).padding(.top, 6)
             if let certificate = store.webhookCertificate {
-                Text("SHA-256 fingerprint").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("SHA-256 fingerprint").font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
                 CodeBlock(text: certificate.fingerprint, copyLabel: "Copy fingerprint")
                 if !certificate.spkiPin.isEmpty {
-                    Text("Public key pin (curl --pinnedpubkey)").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("Public key pin (curl --pinnedpubkey)").font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
                     CodeBlock(text: certificate.spkiPin, copyLabel: "Copy public key pin")
                 }
                 ShareLink(item: CertificateFile(pem: certificate.pem), preview: SharePreview("Luma webhook certificate")) {
                     Label("Export Certificate…", systemImage: "square.and.arrow.up")
                 }.controlSize(.small)
                 Text("The server uses a self-signed certificate made on this \(PlatformCopy.device). Callers should trust the exported file (curl --cacert luma.pem) or pin the public key, never turn off certificate checks. Apps that can only switch checks on or off, like Home Assistant’s rest_command or Shortcuts, should run on this \(PlatformCopy.device) against 127.0.0.1 or trust luma.pem at the system level.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("A certificate is created the first time you start the server.").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("A certificate is created the first time you start the server.").font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
             }
         }
     }
 
     @ViewBuilder private var tokenRow: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Access token").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+            Text("Access token").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.inkSecondary)
             if store.webhookToken.isEmpty {
-                Text("A token is created the first time you start the server.").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("A token is created the first time you start the server.").font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
             } else {
                 HStack(spacing: 8) {
                     Text(showToken ? store.webhookToken : "Hidden · " + String(repeating: "•", count: 16))
@@ -326,7 +326,7 @@ struct AutomationsView: View {
                 TextField("8787", value: $store.home.webhookPort, format: .number.grouping(.never))
                     .frame(width: 80).textFieldStyle(.roundedBorder).disabled(store.webhookRunning)
                     .onChange(of: store.home.webhookPort) { store.persist() }
-                if store.webhookRunning { Text("Stop the server to change settings.").font(.system(size: 12)).foregroundStyle(.secondary) }
+                if store.webhookRunning { Text("Stop the server to change settings.").font(.system(size: 12)).foregroundStyle(Color.inkSecondary) }
             }
             Toggle("Allow devices on my local network", isOn: $store.home.allowLAN).tint(Color.lumaSwitch)
                 .disabled(store.webhookRunning)
@@ -346,14 +346,14 @@ struct AutomationsView: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text("Set lights").font(.system(size: 12, weight: .medium))
             Text("Target a light ID, “all”, or “room:Living room”. Fields: power, brightness (1–100), and either color (hex) or kelvin.")
-                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
             CodeBlock(text: "curl --cacert luma.pem -X POST \(baseURL)/v1/actions \\\n  -H \"Authorization: Bearer $LUMA_TOKEN\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"target\":\"all\",\"power\":true,\"brightness\":40,\"color\":\"#FFB870\"}'")
             Text("Run a scene").font(.system(size: 12, weight: .medium))
             CodeBlock(text: "curl --cacert luma.pem -X POST \(baseURL)/v1/scenes/\(sceneID)/run \\\n  -H \"Authorization: Bearer $LUMA_TOKEN\"")
             Text("Look things up").font(.system(size: 12, weight: .medium))
             CodeBlock(text: ["GET /v1/devices", "GET /v1/scenes", "GET /v1/runs/<run-id>", "GET /health"].joined(separator: "\n"), copyLabel: "Copy list")
             Text("Send the same Authorization header with each request. Requests are accepted right away (HTTP 202 with a run ID); “completed” means the commands were sent, not that each light confirmed them.")
-                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -369,7 +369,7 @@ struct AutomationsView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(run.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                                Text(run.startedAt.formatted(.relative(presentation: .named))).font(.system(size: 12)).foregroundStyle(.secondary)
+                                Text(run.startedAt.formatted(.relative(presentation: .named))).font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
                                 if let error = run.error, !error.isEmpty { Text(error).font(.system(size: 12)).foregroundStyle(Color.danger).fixedSize(horizontal: false, vertical: true) }
                             }
                             Spacer(minLength: 12)
@@ -388,7 +388,7 @@ struct AutomationsView: View {
         case "completed": StatusPill(text: "Completed", icon: "checkmark", tint: .success)
         case "running": StatusPill(text: "Running", tint: .lumaAccent, busy: true)
         case "failed": StatusPill(text: "Failed", icon: "xmark", tint: .danger)
-        case "cancelled": StatusPill(text: "Cancelled", icon: "slash.circle", tint: .secondary)
+        case "cancelled": StatusPill(text: "Cancelled", icon: "slash.circle", tint: .inkSecondary)
         default: StatusPill(text: status.capitalized)
         }
     }

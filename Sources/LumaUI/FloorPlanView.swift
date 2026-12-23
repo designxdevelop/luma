@@ -69,7 +69,7 @@ struct FloorPlanView: View {
             floorBar
             if let plan {
                 if listMode || loadImage(plan.id) == nil {
-                    if !listMode { Label("The floor image can't be shown. Lights are listed instead.", systemImage: "photo.badge.exclamationmark").font(.footnote).foregroundStyle(.secondary) }
+                    if !listMode { Label("The floor image can't be shown. Lights are listed instead.", systemImage: "photo.badge.exclamationmark").font(.footnote).foregroundStyle(Color.inkSecondary) }
                     PinList(store: store, plan: plan, open: open)
                 } else if let image = loadImage(plan.id) {
                     PlanCanvas(store: store, plan: plan, image: image, editing: editing, open: open) { show($0) }
@@ -173,7 +173,7 @@ struct FloorPlanView: View {
         NavigationStack {
             Form {
                 TextField("Floor name", text: $newName)
-                Text("The image stays on your devices. Location data in photos is removed.").font(.footnote).foregroundStyle(.secondary)
+                Text("The image stays on your devices. Location data in photos is removed.").font(.footnote).foregroundStyle(Color.inkSecondary)
             }
             .navigationTitle("Name this floor")
             .toolbar {
@@ -219,7 +219,7 @@ struct FloorPlanView: View {
                 }
                 LookStrip(colors: (0..<24).map { Color(rgb: SpatialGradient.sample(gradientPreset.colors, at: Double($0) / 23)) }, height: 22)
                 Text("Samples each placed pin's 2D coordinates on the floor plan so each light picks up its exact position in the room gradient.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(Color.inkSecondary)
             }
             .navigationTitle("Spatial Gradient Paint")
             .inlineNavigationTitle()
@@ -236,10 +236,10 @@ struct FloorPlanView: View {
 
     private var emptyState: some View {
         VStack(spacing: 14) {
-            Image(systemName: "map").font(.system(size: 40)).foregroundStyle(.secondary)
+            Image(systemName: "map").font(.system(size: 40)).foregroundStyle(Color.inkSecondary)
             Text("Add a floor plan").font(.title3.weight(.semibold))
             Text("Use a photo or image of your floor plan, then place your lights on it.")
-                .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .font(.subheadline).foregroundStyle(Color.inkSecondary).multilineTextAlignment(.center)
             addMenu(label: Label("Choose Image", systemImage: "plus"), replace: false)
                 .prominentButton().frame(minHeight: 44)
         }
@@ -249,7 +249,7 @@ struct FloorPlanView: View {
     private func tray(_ plan: FloorPlan) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(unplaced.isEmpty ? "Every light has a place. Drag a pin here to remove it." : "Not on any floor — tap or drag onto the plan")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(Color.inkSecondary)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(unplaced) { device in
@@ -450,12 +450,12 @@ private struct PinList: View {
                         Circle().fill(d?.displayColor ?? .gray).frame(width: 14, height: 14)
                         Text(d?.name ?? "Light not found")
                         Spacer()
-                        Text(pinState(d)).foregroundStyle(.secondary)
+                        Text(pinState(d)).foregroundStyle(Color.inkSecondary)
                     }.frame(minHeight: 44)
                 }
                 .disabled(d == nil)
             }
-            if plan.pins.isEmpty { Text("No lights placed on this floor yet.").foregroundStyle(.secondary) }
+            if plan.pins.isEmpty { Text("No lights placed on this floor yet.").foregroundStyle(Color.inkSecondary) }
         }
         .listStyle(.plain)
     }

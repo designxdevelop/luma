@@ -46,7 +46,7 @@ private struct SymbolGrid: View {
                 let selected = symbol == selection
                 Button { selection = symbol } label: {
                     Image(systemName: symbol).font(.system(size: 15)).frame(width: 36, height: 32)
-                        .foregroundStyle(selected ? Color.lumaAccent : Color.secondary)
+                        .foregroundStyle(selected ? Color.lumaAccent : Color.inkSecondary)
                         .background(selected ? Color.lumaAccent.opacity(0.14) : Color.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(selected ? Color.lumaAccent : Color.clear, lineWidth: 1.5))
                         .contentShape(Rectangle())
@@ -376,20 +376,20 @@ private struct NewSceneSheet: View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("New Scene").font(.system(size: 20, weight: .bold)).accessibilityAddTraits(.isHeader)
-                Text("Save your lights as they are right now.").font(.system(size: 13)).foregroundStyle(.secondary)
+                Text("Save your lights as they are right now.").font(.system(size: 13)).foregroundStyle(Color.inkSecondary)
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text("Name").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                Text("Name").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.inkSecondary)
                 TextField("e.g. Movie night", text: $name).textFieldStyle(.roundedBorder).focused($nameFocused)
                     .onSubmit(save).accessibilityLabel("Scene name")
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text("Symbol").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                Text("Symbol").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.inkSecondary)
                 SymbolGrid(selection: $symbol)
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("Lights").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                    Text("Lights").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.inkSecondary)
                     Text("\(selected.count) of \(devices.count) selected").font(.system(size: 12)).foregroundStyle(.tertiary).monospacedDigit()
                     Spacer()
                     Button("Select All") { selected = Set(devices.map(\.id)) }.disabled(selected.count == devices.count)
@@ -405,7 +405,7 @@ private struct NewSceneSheet: View {
                                     LightOrb(device: device, size: 24)
                                     Text(device.name).lineLimit(1)
                                     Spacer(minLength: 8)
-                                    Text(device.room).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                                    Text(device.room).font(.system(size: 12)).foregroundStyle(Color.inkSecondary).lineLimit(1)
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .checkboxToggle().padding(.horizontal, 12).frame(height: 36)
@@ -415,7 +415,7 @@ private struct NewSceneSheet: View {
                 .frame(height: min(CGFloat(max(devices.count, 1)) * 36, 216))
                 .background(Color.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 Text("Each light's last known state is saved, so refresh your lights first for accuracy. Lights that are off are saved as off.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
             }
             if let errorText { InlineMessage(text: errorText) }
             HStack {
@@ -479,15 +479,15 @@ struct SceneEditor: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Edit Scene").font(.system(size: 20, weight: .bold)).accessibilityAddTraits(.isHeader)
-                Text("Steps run from top to bottom. Add a wait to pause before a step.").font(.system(size: 13)).foregroundStyle(.secondary)
+                Text("Steps run from top to bottom. Add a wait to pause before a step.").font(.system(size: 13)).foregroundStyle(Color.inkSecondary)
             }
             sceneEditorLayout {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Name").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                    Text("Name").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.inkSecondary)
                     TextField("Scene name", text: $name).textFieldStyle(.roundedBorder).accessibilityLabel("Scene name")
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Symbol").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                    Text("Symbol").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.inkSecondary)
                     SymbolGrid(selection: $symbol)
                 }
             }
@@ -502,7 +502,7 @@ struct SceneEditor: View {
                     // A closure, not `setJSONMode(_:)`: that method reference crashes Swift 6.3 IRGen (Xcode 26).
                     Toggle("Edit as JSON", isOn: Binding(get: { jsonMode }, set: { setJSONMode($0) })).tint(Color.lumaSwitch)
                     Text("For power users and effects the step editor doesn't cover. Switching back checks your changes.")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
                 }.padding(.top, 6)
             }
             HStack {
@@ -530,7 +530,7 @@ struct SceneEditor: View {
             ScrollView {
                 if steps.isEmpty {
                     Text("No steps yet. Use Add Step to choose a light and what it should do.")
-                        .font(.system(size: 13)).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 32)
+                        .font(.system(size: 13)).foregroundStyle(Color.inkSecondary).frame(maxWidth: .infinity).padding(.vertical, 32)
                 }
                 LazyVStack(spacing: 8) {
                     ForEach($steps) { $step in
@@ -648,7 +648,7 @@ private struct StepRow: View {
         Card(padding: 12) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
-                    Text("\(number)").font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.secondary)
+                    Text("\(number)").font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(Color.inkSecondary)
                         .frame(width: 22, height: 22).background(Color.well, in: Circle()).accessibilityHidden(true)
                     if let device {
                         Text(device.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
@@ -683,12 +683,12 @@ private struct StepRow: View {
                     Spacer(minLength: 8)
 #endif
                     HStack(spacing: 6) {
-                        Text("Wait before").font(.system(size: 12)).foregroundStyle(.secondary)
+                        Text("Wait before").font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
                         Stepper(value: delaySeconds, in: 0...60, step: 0.5) {
                             HStack(spacing: 3) {
                                 TextField("0", value: delaySeconds, format: .number.precision(.fractionLength(0...1)))
                                     .textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width: 52)
-                                Text("s").font(.system(size: 12)).foregroundStyle(.secondary)
+                                Text("s").font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
                             }
                         }
                         .accessibilityLabel("Wait before step \(number), in seconds")
@@ -726,8 +726,8 @@ private struct StepRow: View {
                 ColorPicker("Color", selection: Binding(get: { Color(rgb: rgb) },
                                                         set: { if let v = rgbValue(of: $0) { step.command = .rgb(v) } }))
                     .labelsHidden().accessibilityLabel("Color for step \(number)")
-                Text("Color").foregroundStyle(.secondary)
-                Text(String(format: "#%06X", rgb)).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
+                Text("Color").foregroundStyle(Color.inkSecondary)
+                Text(String(format: "#%06X", rgb)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Color.inkSecondary)
             }
         case "colorTemperatureK":
             let kelvin = integerValue ?? 3000
@@ -740,10 +740,10 @@ private struct StepRow: View {
                 .accessibilityLabel("White temperature for step \(number)")
             }
         case "dreamViewToggle":
-            Text("DreamView sync \(command.value.number == 0 ? "off" : "on")").foregroundStyle(.secondary)
+            Text("DreamView sync \(command.value.number == 0 ? "off" : "on")").foregroundStyle(Color.inkSecondary)
                 .help("Starts or stops the DreamView group set up in Govee Home")
         default:
-            Text(friendlyTitle(for: command.instance)).foregroundStyle(.secondary)
+            Text(friendlyTitle(for: command.instance)).foregroundStyle(Color.inkSecondary)
                 .help("Set with the Advanced JSON editor (\(command.instance))")
         }
     }

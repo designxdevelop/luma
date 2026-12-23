@@ -29,7 +29,7 @@ struct SettingsView: View {
                     Card {
                         VStack(alignment: .leading, spacing: 16) {
                             settingRow(icon: "cloud", title: "Govee account", detail: store.cloudConnected ? "Connected. Lights, effects, and model features sync from your account." : "Connect to find every light on your account and unlock effects, segments, and music modes.") {
-                                StatusPill(text: store.cloudConnected ? "Connected" : "Not connected", icon: store.cloudConnected ? "checkmark.circle.fill" : "circle", tint: store.cloudConnected ? .success : .secondary)
+                                StatusPill(text: store.cloudConnected ? "Connected" : "Not connected", icon: store.cloudConnected ? "checkmark.circle.fill" : "circle", tint: store.cloudConnected ? .success : .inkSecondary)
                             }
                             HStack(spacing: 8) {
                                 Button(store.cloudConnected ? "Change API Key…" : "Connect Account…") { connecting = true }
@@ -38,7 +38,7 @@ struct SettingsView: View {
                             }.padding(.leading, 40)
                             Divider()
                             settingRow(icon: "wifi", title: "Local network", detail: "Faster, private control for lights with LAN Control turned on in the Govee Home app (Light › Settings › LAN Control). This \(PlatformCopy.device) must be on the same Wi-Fi.") {
-                                StatusPill(text: "\(store.devices.filter { $0.ip != nil }.count) local", icon: "wifi", tint: .secondary)
+                                StatusPill(text: "\(store.devices.filter { $0.ip != nil }.count) local", icon: "wifi", tint: .inkSecondary)
                             }
                             HStack(spacing: 8) {
                                 Button(store.scanning ? "Looking for Lights…" : "Find Lights on Wi-Fi") { store.discover() }.disabled(store.scanning || store.demo)
@@ -46,7 +46,7 @@ struct SettingsView: View {
                             }.padding(.leading, 40)
                             Divider()
                             settingRow(icon: "house", title: "Govee Home sign-in", detail: "Optional, read-only. Brings in rooms and shows your DreamView groups and automations, with a preview first. Uses Govee Home's private sign-in, which Govee can change at any time.") {
-                                StatusPill(text: store.accountSignedIn ? "Signed in" : "Not signed in", icon: store.accountSignedIn ? "checkmark.circle.fill" : "circle", tint: store.accountSignedIn ? .success : .secondary)
+                                StatusPill(text: store.accountSignedIn ? "Signed in" : "Not signed in", icon: store.accountSignedIn ? "checkmark.circle.fill" : "circle", tint: store.accountSignedIn ? .success : .inkSecondary)
                             }
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(spacing: 8) {
@@ -79,9 +79,9 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Label("iCloud", systemImage: "icloud")
                         Text(store.demo ? "Demo stays on this device." : store.iCloudStatus)
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(Color.inkSecondary)
                         Text("Your Govee key uses iCloud Keychain. Names, rooms, scenes and floor plans sync across devices using the same Apple Account. Light status refreshes from your lights.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(Color.inkSecondary)
                         Button("Sync Now") { store.refreshICloud() }.disabled(store.demo).frame(minHeight: 44)
                     }
                 }
@@ -119,7 +119,7 @@ struct SettingsView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("Transport & Latency HUD").font(.system(size: 13, weight: .medium))
                                 let rtt = store.lanMedianRTTMs.map { "\(Int($0.rounded())) ms median LAN ping" } ?? "Inspect LAN RTTs, cloud queue depth, and network reachability"
-                                Text(rtt).font(.system(size: 12)).foregroundStyle(.secondary)
+                                Text(rtt).font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
                             }
                             Spacer()
                             Button("Open HUD…") { showingDiagnostics = true }
@@ -140,7 +140,7 @@ struct SettingsView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("Theme").font(.system(size: 13, weight: .medium))
-                                Text("Match your \(PlatformCopy.device), or keep Luma light or dark.").font(.system(size: 12)).foregroundStyle(.secondary)
+                                Text("Match your \(PlatformCopy.device), or keep Luma light or dark.").font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
                             }
                             Spacer()
                             Picker("Theme", selection: $appearance) { ForEach(Appearance.allCases) { Text($0.title).tag($0) } }
@@ -156,9 +156,9 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Label("How Luma runs", systemImage: "info.circle").font(.system(size: 13, weight: .medium))
                         Text(PlatformCopy.storageNote)
-                            .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                         Text("Coverage depends on LAN support and the features Govee's API reports for each model. Over Bluetooth, supported Govee TV backlights, strips, bulbs, lamps, and floodlights with verified profiles can be controlled locally; other Bluetooth-only lights and app-exclusive modes aren't supported yet.")
-                            .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }.pagePadding().frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
@@ -195,7 +195,7 @@ struct SettingsView: View {
             Image(systemName: icon).font(.system(size: 15)).foregroundStyle(Color.lumaAccent).frame(width: 28, height: 28).background(Color.lumaAccent.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.system(size: 13, weight: .semibold))
-                Text(detail).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(detail).font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)
             accessory()
@@ -215,12 +215,12 @@ struct AboutCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("Luma").font(.system(size: 17, weight: .bold))
-                        Text(Links.version).font(.system(size: 12)).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text(Links.version).font(.system(size: 12)).foregroundStyle(Color.inkSecondary).textSelection(.enabled)
                     }
                     Text(platformTagline).font(.system(size: 13))
-                    Text(Links.attribution).font(.system(size: 12)).foregroundStyle(.secondary)
-                    Text(Links.warranty).font(.system(size: 12)).foregroundStyle(.secondary)
-                    Text("Luma is not affiliated with or endorsed by Govee.").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(Links.attribution).font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
+                    Text(Links.warranty).font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
+                    Text("Luma is not affiliated with or endorsed by Govee.").font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
                     HStack(spacing: 14) {
                         Link(destination: Links.source) { Label("Source Code", systemImage: "chevron.left.forwardslash.chevron.right") }
                         Link(destination: Links.issues) { Label("Report an Issue", systemImage: "exclamationmark.bubble") }
@@ -265,7 +265,7 @@ struct ConnectionSheet: View {
                 Image(systemName: "cloud").font(.system(size: 18)).foregroundStyle(Color.lumaAccent).frame(width: 36, height: 36).background(Color.lumaAccent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Connect your Govee account").font(.system(size: 17, weight: .semibold))
-                    Text("Luma uses a personal API key from Govee.").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text("Luma uses a personal API key from Govee.").font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -276,13 +276,13 @@ struct ConnectionSheet: View {
                 SecureField("Paste your API key", text: $key).textFieldStyle(.roundedBorder).onSubmit { if !key.isEmpty { connect(saved: false) } }
                 #endif
                 Text("LAN Control works without a key for lights on the same Wi-Fi. You need a free Govee API key for cloud actions and to control lights when you're not on their network.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 Text("No key yet? In the Govee Home app, open Profile › Settings › Apply for API Key. Govee emails it to you, usually within minutes.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 Link("How to get a Govee API key ↗", destination: Links.goveeAPIKey).font(.system(size: 12)).tint(Color.lumaAccent)
             }
             Label("Your key is stored in the \(PlatformCopy.keychain) and sent only to Govee's official API.", systemImage: "lock.shield")
-                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
             if let failure { InlineMessage(text: failure) }
             HStack {
                 Button("Use Saved Key") { connect(saved: true) }.disabled(store.busy).help("Reconnect with the key already in your Keychain")
@@ -330,7 +330,7 @@ private struct GoveeImportSheet: View {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(change.name).font(.system(size: 13, weight: .medium))
                                             Text("\(change.currentRoom) → \(change.goveeRoom)\(change.selectedByDefault ? "" : " · you set this room in Luma")")
-                                                .font(.system(size: 11)).foregroundStyle(.secondary)
+                                                .font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
                                         }
                                     }
                                     .tint(Color.lumaSwitch)
@@ -347,17 +347,17 @@ private struct GoveeImportSheet: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("DreamView: \(group.name)").font(.system(size: 13, weight: .medium))
                                         Text("Main light \(main.map { $0.customName ?? $0.name } ?? group.mainSKU ?? "not in Luma")\(group.reportedLightCount.map { " · \($0) lights reported" } ?? "")\(group.enabled ? "" : " · off")")
-                                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                                            .font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
                                     }
                                 }
                                 ForEach(plan.automations) { automation in
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("Automation: \(automation.name)").font(.system(size: 13, weight: .medium))
-                                        Text(automationText(automation)).font(.system(size: 11)).foregroundStyle(.secondary)
+                                        Text(automationText(automation)).font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
                                     }
                                 }
                                 Text("Shown for reference; Luma doesn't change them. DreamView groups appear on the TV light's card. Luma schedules that run at the same time as an enabled automation are flagged in Automations.")
-                                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                    .font(.system(size: 11)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }
@@ -369,7 +369,7 @@ private struct GoveeImportSheet: View {
                         }
                         if !plan.unavailable.isEmpty { Text("Couldn't read \(plan.unavailable.joined(separator: " or ")) from Govee Home this time.") }
                         Text("Only rooms are changed. Bluetooth names and firmware stay in memory; group names and automation times are saved with your home until you sign out.")
-                    }.font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }.font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             HStack {
@@ -409,7 +409,7 @@ private struct GoveeHomeSignInSheet: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Sign in to Govee Home").font(.system(size: 17, weight: .semibold))
-                Text("Read-only: Luma reads your device list. It doesn't change your Govee Home setup.").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("Read-only: Luma reads your device list. It doesn't change your Govee Home setup.").font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
             }
             VStack(alignment: .leading, spacing: 8) {
                 TextField("Email", text: $email).textFieldStyle(.roundedBorder).textContentType(.username)
@@ -427,7 +427,7 @@ private struct GoveeHomeSignInSheet: View {
                 }
             }
             Label("Your password is sent only to Govee and never saved. The sign-in token is kept in the \(PlatformCopy.keychain).", systemImage: "lock.shield")
-                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
             if let failure { InlineMessage(text: failure) }
             HStack {
                 Spacer()
@@ -469,13 +469,13 @@ private struct BackupCard: View {
         Card {
             VStack(alignment: .leading, spacing: 12) {
                 Text("A backup holds your scenes, schedules, light names, rooms, and DreamView drafts. It has no API key, sign-in, or network addresses.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 // Wraps to a column when the row doesn't fit (iPhone).
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { backupButtons; Spacer(); reportButton }
                     VStack(alignment: .leading, spacing: 8) { HStack(spacing: 8) { backupButtons }; reportButton }
                 }
-                if store.demo { Text("Backups are off in the demo.").font(.system(size: 11)).foregroundStyle(.secondary) }
+                if store.demo { Text("Backups are off in the demo.").font(.system(size: 11)).foregroundStyle(Color.inkSecondary) }
                 if let message { InlineMessage(text: message.text, isError: message.isError) }
             }
         }
@@ -536,7 +536,7 @@ private struct SiriCard: View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Say these to Siri, or find them as Luma actions in the Shortcuts app. They control whatever lights are in the room at that moment, so adding a light to a room includes it automatically.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(["“Turn on \(room) in Luma”", "“Turn off \(room) in Luma”", "“Set \(room) brightness in Luma”", "“Change \(room) color in Luma”",
                              "“Run \(store.home.scenes.first?.name ?? "Movie night") in Luma”", "“Apply a scene to \(room) in Luma”"], id: \.self) {
@@ -544,7 +544,7 @@ private struct SiriCard: View {
                     }
                 }
                 Text("Room names must match Luma's. Luma runs the action in the background and sends it through Govee's cloud (or your Wi-Fi when Luma is open and has found the light). Siri asks for a brightness, color, or scene when the phrase doesn't include one. Govee scenes use the lists loaded on the Scenes page.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 11)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 #if os(iOS)
                 ShortcutsLink().shortcutsLinkStyle(.automaticOutline)
                 #endif

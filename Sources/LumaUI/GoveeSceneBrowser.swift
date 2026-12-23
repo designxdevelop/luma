@@ -60,15 +60,15 @@ struct GoveeSceneList: View {
             if all.isEmpty {
                 Text(store.cloudConnected ? "No scenes loaded for \(target) yet. Load downloads the lists Govee's API has for \(lights.count == 1 ? "this model" : "these models")."
                                           : "Connect your Govee account in Settings to load scenes.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    Image(systemName: "magnifyingglass").foregroundStyle(Color.inkSecondary)
                     TextField("Search \(all.count) scenes", text: $query).textFieldStyle(.plain)
                         .autocorrectionDisabled().accessibilityLabel("Search Govee scenes")
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.borderless).foregroundStyle(.secondary).accessibilityLabel("Clear search")
+                            .buttonStyle(.borderless).foregroundStyle(Color.inkSecondary).accessibilityLabel("Clear search")
                     }
                 }
                 .padding(.horizontal, 10).padding(.vertical, 7)
@@ -81,7 +81,7 @@ struct GoveeSceneList: View {
                 }
                 if let message { InlineMessage(text: message.text, isError: message.isError) }
                 if shown.isEmpty {
-                    Text("No scenes match “\(query)”.").font(.system(size: 12)).foregroundStyle(.secondary).padding(.vertical, 8)
+                    Text("No scenes match “\(query)”.").font(.system(size: 12)).foregroundStyle(Color.inkSecondary).padding(.vertical, 8)
                 } else {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(shown) { row in
@@ -92,7 +92,7 @@ struct GoveeSceneList: View {
                 }
             }
             Text("These are the scenes Govee's public API lists for \(lights.count == 1 ? "this model" : "these models"). Govee Home can show more, and some of its scenes are app-only. Scenes are sent through the Govee cloud.")
-                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 11)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -106,12 +106,12 @@ struct GoveeSceneList: View {
                         Text(row.name).font(.system(size: 13)).foregroundStyle(.primary).lineLimit(1)
                         if lights.count > 1 || row.kind != .builtIn {
                             Text(lights.count > 1 ? "\(row.kind.title) · \(row.count) of \(lights.count) lights" : row.kind.title)
-                                .font(.system(size: 11)).foregroundStyle(.secondary)
+                                .font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
                         }
                     }
                     Spacer(minLength: 8)
                     if applying == row.id { ProgressView().controlSize(.small) }
-                    else { Image(systemName: "play.circle").foregroundStyle(.secondary) }
+                    else { Image(systemName: "play.circle").foregroundStyle(Color.inkSecondary) }
                 }
                 .contentShape(Rectangle())
             }
@@ -207,7 +207,7 @@ struct GoveeSceneBrowser: View {
                                 ForEach(members) { Text($0.name).tag($0.id) }
                             }
                             Text(lightID.isEmpty ? "A scene is applied to each light that lists it by the same name; the rest are skipped." : "Shows this light's own scene list.")
-                                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                .font(.system(size: 11)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     if targets.isEmpty {

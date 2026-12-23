@@ -51,7 +51,7 @@ struct PerformanceDiagnosticsView: View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
             GridRow {
                 Text("Name"); Text("Model"); Text("IP address"); Text("LAN RTT"); Text("Razer"); Text("State")
-            }.font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }.font(.caption.weight(.semibold)).foregroundStyle(Color.inkSecondary)
             ForEach(store.devices) { device in
                 Divider()
                 GridRow {
@@ -76,7 +76,7 @@ struct PerformanceDiagnosticsView: View {
                         Spacer()
                         online(device)
                     }
-                    Text(device.sku).font(.caption).foregroundStyle(.secondary)
+                    Text(device.sku).font(.caption).foregroundStyle(Color.inkSecondary)
                     LabeledContent("IP address") { address(device) }
                     LabeledContent("LAN RTT") { rtt(device) }
                     if device.supportsMultiZoneLAN || device.razerCapable == true { razer(device) }
@@ -99,7 +99,7 @@ struct PerformanceDiagnosticsView: View {
         let ms = device.lanRTTMs
         let color: Color = if let ms, ms.isFinite, ms >= 0 {
             ms < 50 ? .success : ms < 150 ? .warning : .danger
-        } else { .secondary }
+        } else { .inkSecondary }
         return Text(latency(ms)).foregroundStyle(color).monospacedDigit()
     }
 
@@ -107,7 +107,7 @@ struct PerformanceDiagnosticsView: View {
         if device.supportsMultiZoneLAN || device.razerCapable == true {
             StatusPill(text: "Razer", tint: .lumaAccent)
         } else {
-            Text("—").foregroundStyle(.secondary)
+            Text("—").foregroundStyle(Color.inkSecondary)
         }
     }
 

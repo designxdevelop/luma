@@ -27,7 +27,7 @@ struct ScheduleSyncCard: View {
                 if !sync.notices.isEmpty { Button("Dismiss") { sync.notices = [] }.buttonStyle(.borderless).font(.system(size: 12)) }
                 if let error { InlineMessage(text: error) }
                 Text("Shared: scenes, schedules, on/off and pause. Not shared: what your lights are showing right now. The computer that runs schedules must be on, awake and running Luma; times due while it sleeps are skipped. Changes reach it over your home network.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 11)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .confirmationDialog("Run schedules here without confirmation?", isPresented: $confirmForce) {
@@ -48,7 +48,7 @@ struct ScheduleSyncCard: View {
             Text(ScheduleSyncController.canRun
                  ? "Run your schedules on a computer that stays on, and change or pause them from your iPhone or other computers."
                  : "Let a Mac, Windows or Linux computer that stays on run your schedules while Luma is closed here. Changes and pauses you make on this \(PlatformCopy.device) reach it.")
-                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
             if ScheduleSyncController.canRun {
                 Button("Run Schedules on This Mac", systemImage: "desktopcomputer") { act { try sync.becomeRunner() } }.prominentButton()
             }
@@ -58,7 +58,7 @@ struct ScheduleSyncCard: View {
 
     private func pairField(label: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.system(size: 12)).foregroundStyle(.secondary)
+            Text(label).font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
             HStack {
                 TextField("luma1/…", text: $code).textFieldStyle(.roundedBorder).autocorrectionDisabled()
                     #if os(iOS)
@@ -67,7 +67,7 @@ struct ScheduleSyncCard: View {
                     .accessibilityLabel("Pairing code")
                 Button("Pair") { let c = code; act { try await sync.pair(c); code = "" } }.disabled(code.trimmingCharacters(in: .whitespaces).isEmpty || busy)
             }
-            Text("On the computer that runs schedules: Automations › Shared schedules › copy its pairing code.").font(.system(size: 11)).foregroundStyle(.secondary)
+            Text("On the computer that runs schedules: Automations › Shared schedules › copy its pairing code.").font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
         }
     }
 
@@ -75,12 +75,12 @@ struct ScheduleSyncCard: View {
         VStack(alignment: .leading, spacing: 10) {
             if let retired = sync.runnerDoc?.retiredTo {
                 Label("Schedules moved to \(retired.name)", systemImage: "arrow.right.circle").font(.system(size: 13, weight: .semibold))
-                Text("This Mac stopped running them. Pair with \(retired.name) to keep changing them here.").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("This Mac stopped running them. Pair with \(retired.name) to keep changing them here.").font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
                 pairField(label: "Pair with \(retired.name)")
             } else {
                 Label(sync.saved.retirePending.map { "Waiting for \($0.name) to stop running schedules" } ?? "Schedules run on this Mac",
                       systemImage: sync.saved.retirePending == nil ? "checkmark.circle.fill" : "hourglass").font(.system(size: 13, weight: .semibold))
-                Text(sync.serverStatus).font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(sync.serverStatus).font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
                 if sync.pairingCodes.isEmpty {
                     Text("No network address found, so there's no pairing code yet. Connect to Wi-Fi or Ethernet.").font(.system(size: 12)).foregroundStyle(Color.warning)
                 }
@@ -95,12 +95,12 @@ struct ScheduleSyncCard: View {
                     Text("Paired devices").font(.system(size: 12, weight: .medium))
                     ForEach(clients, id: \.id) { c in
                         Text("\(c.name) · last seen \(Date(timeIntervalSince1970: Double(c.lastSeen) / 1000).formatted(.relative(presentation: .named)))")
-                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                            .font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
                     }
                 }
                 Toggle("Keep this Mac awake while it runs schedules", isOn: Binding(get: { sync.saved.keepAwake }, set: { sync.setKeepAwake($0) }))
                     .font(.system(size: 12))
-                Text("Prevents idle sleep only. Closing the lid or choosing Sleep still stops schedules.").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("Prevents idle sleep only. Closing the lid or choosing Sleep still stops schedules.").font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
                 HStack {
                     Button("New Pairing Code") { act { try sync.rotatePairing() } }
                     Button("Turn Off Sharing", role: .destructive) { confirmOff = true }
@@ -122,7 +122,7 @@ struct ScheduleSyncCard: View {
                 Label("Not reachable: \(lastError)", systemImage: "wifi.exclamationmark").font(.system(size: 12)).foregroundStyle(Color.warning)
             }
             if let last = client?.lastSync {
-                Text("Last synced \(last.formatted(.relative(presentation: .named))). This \(PlatformCopy.device) doesn't run them.").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("Last synced \(last.formatted(.relative(presentation: .named))). This \(PlatformCopy.device) doesn't run them.").font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
             }
             if sync.unsent > 0 {
                 Text("\(sync.unsent) change\(sync.unsent == 1 ? "" : "s") not yet delivered. They'll be sent when the runner is reachable; a change that conflicts with a newer one there is dropped and you'll see why.")
@@ -176,7 +176,7 @@ struct ScheduleRunLine: View {
             case "missed": "Missed on \(place) \(at). \(report.detail ?? "")"
             default: "Didn't run on \(place) \(at): \(report.detail ?? report.status)"
             }
-            Text(text).font(.system(size: 11)).foregroundStyle(report.status == "completed" || report.status == "started" || report.status == "paused" ? Color.secondary : Color.warning)
+            Text(text).font(.system(size: 11)).foregroundStyle(report.status == "completed" || report.status == "started" || report.status == "paused" ? Color.inkSecondary : Color.warning)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

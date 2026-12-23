@@ -55,7 +55,7 @@ struct CircadianView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         SectionHeader("Target lights")
                         if lights.isEmpty {
-                            Text("No lights with adjustable white temperature.").foregroundStyle(.secondary)
+                            Text("No lights with adjustable white temperature.").foregroundStyle(Color.inkSecondary)
                         } else {
                             Toggle("All compatible lights", isOn: Binding(get: { controller.targetDeviceIDs.isEmpty }, set: { all in
                                 controller.configure(enabled: controller.enabled, deviceIDs: all ? [] : lights.map(\.id))
@@ -111,7 +111,7 @@ private struct DaylightCurve: View {
                 Text("\(target.kelvin) K").foregroundStyle(Color.lumaAccent)
                 Text("\(target.brightness)%").foregroundStyle(.primary)
                 Spacer()
-                Text("Now · \(now.formatted(date: .omitted, time: .shortened))").foregroundStyle(.secondary)
+                Text("Now · \(now.formatted(date: .omitted, time: .shortened))").foregroundStyle(Color.inkSecondary)
             }.font(.subheadline.weight(.medium)).monospacedDigit()
             Canvas { context, size in
                 var kelvin = Path()
@@ -137,9 +137,9 @@ private struct DaylightCurve: View {
                 context.stroke(marker, with: .color(.secondary), lineWidth: 1)
             }.frame(height: 110).background(Color.well, in: RoundedRectangle(cornerRadius: 6))
             HStack { Text("00:00"); Spacer(); Text("12:00"); Spacer(); Text("24:00") }
-                .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                .font(.caption2).monospacedDigit().foregroundStyle(Color.inkSecondary)
             Text("Solid · 2,000–6,500 K     Dashed · 0–100%")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Color.inkSecondary)
         }
         .accessibilityElement(children: .ignore).accessibilityLabel("24-hour daylight curve")
         .accessibilityValue("Now, \(target.kelvin) kelvin and \(target.brightness) percent brightness.")

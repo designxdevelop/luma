@@ -228,7 +228,7 @@ struct DeviceSheet: View {
                         if let parameters = cap.parameters {
                             CapabilityValueForm(parameters: parameters, value: jsonValue(defaultingTo: parameters)).id(cap.id)
                         } else {
-                            Text("This feature has no options to choose. Use Apply to send it, or open Advanced to adjust the value.").font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text("This feature has no options to choose. Use Apply to send it, or open Advanced to adjust the value.").font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
                         }
                         HStack(spacing: 8) {
                             Button { sendAdvanced(cap, to: device) } label: {
@@ -240,11 +240,11 @@ struct DeviceSheet: View {
                         if let effectMessage { InlineMessage(text: effectMessage.text, isError: effectMessage.isError) }
                         DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
                             VStack(alignment: .leading, spacing: 12) {
-                                Text("Value (JSON)").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                                Text("Value (JSON)").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.inkSecondary)
                                 TextEditor(text: $json).font(.system(size: 12, design: .monospaced)).scrollContentBackground(.hidden)
                                     .padding(6).frame(height: 110).background(Color.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     .accessibilityLabel("Value in JSON")
-                                Text("What this light reports").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                                Text("What this light reports").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.inkSecondary)
                                 Text(cap.parameters?.pretty ?? "This feature doesn't describe its options.")
                                     .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
                                     .frame(maxWidth: .infinity, alignment: .leading).padding(8)
@@ -256,7 +256,7 @@ struct DeviceSheet: View {
             }
         }
         Text("Only features this model reports are shown. Some Govee app features aren't available through Govee's API.")
-            .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .font(.system(size: 11)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Details
@@ -269,11 +269,11 @@ struct DeviceSheet: View {
                 LabeledContent("Connection") {
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(device.connection.label)
-                        Text(device.connection.help).font(.system(size: 11)).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                        Text(device.connection.help).font(.system(size: 11)).foregroundStyle(Color.inkSecondary).multilineTextAlignment(.trailing)
                     }
                 }
                 if let ip = device.ip { LabeledContent("Network address") { Text(ip).font(.system(size: 12, design: .monospaced)).textSelection(.enabled) } }
-                else if let lastIP = device.lastKnownIP { LabeledContent("Last known IP") { Text(lastIP).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary) } }
+                else if let lastIP = device.lastKnownIP { LabeledContent("Last known IP") { Text(lastIP).font(.system(size: 12, design: .monospaced)).foregroundStyle(Color.inkSecondary) } }
                 if let rtt = device.lanRTTMs { LabeledContent("LAN ping") { Text(String(format: "%.1f ms", rtt)).monospacedDigit() } }
                 if let seen = device.lastSeen { LabeledContent("Last seen") { Text(seen.formatted(.relative(presentation: .named))) } }
                 Toggle("Per-LED Razer streaming", isOn: Binding(
@@ -373,11 +373,11 @@ device.dreamView.map { $0 ? "On" : "Off" } ?? "Not reported"
         Card {
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "DreamView TV sync", detail: nil) {
-                    Text(stateText).font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(stateText).font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
                         .accessibilityLabel("DreamView sync state: \(stateText)")
                 }
                 Text("Starts or stops the DreamView group you set up in Govee Home, so its lights follow this backlight's camera.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
                     syncButton(on: true).prominentButton()
                     syncButton(on: false)
@@ -389,7 +389,7 @@ device.dreamView.map { $0 ? "On" : "Off" } ?? "Not reported"
                 if let message { InlineMessage(text: message.text, isError: message.isError) }
                 if !available {
                     Text("Connect your Govee account in Settings. DreamView is only available through Govee's cloud.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
                 }
                 DreamViewPartners(store: store, device: device)
                 VStack(alignment: .leading, spacing: 4) {
@@ -399,7 +399,7 @@ device.dreamView.map { $0 ? "On" : "Off" } ?? "Not reported"
                         Text("Movie mode under Effects is this light's own video effect, not DreamView, and choosing it may stop a running group.")
                     }
                 }
-                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 11)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
@@ -450,12 +450,12 @@ private struct DreamViewPartners: View {
                 Label("On your lights", systemImage: "checkmark.seal").font(.system(size: 12, weight: .medium))
                 if let group {
                     Text(group.name).font(.system(size: 12, weight: .semibold))
-                    Text(groupText(group)).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(groupText(group)).font(.system(size: 11)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text(store.accountGroups.isEmpty
                          ? (store.accountSignedIn ? "Check Govee Home to show the DreamView group set up for this light." : "Sign in to Govee Home in Settings to show the DreamView group set up for this light.")
                          : "No imported DreamView group lists this light as its main light.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 11)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 }
                 if store.accountSignedIn && !device.isDemo {
                     Button { check() } label: {
@@ -470,13 +470,13 @@ private struct DreamViewPartners: View {
                     Text("Not sent to lights").font(.system(size: 10, weight: .semibold)).padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Color.warning.opacity(0.12), in: Capsule()).foregroundStyle(Color.warning)
                     Spacer()
-                    Text("\(draft.members.count)/\(limit.map(String.init) ?? "?") members").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("\(draft.members.count)/\(limit.map(String.init) ?? "?") members").font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
                         .help(limit == nil ? "This model's member limit isn't known" : "Member limit for \(device.sku)")
                 }
-                if candidates.isEmpty { Text("No other lights in Luma yet.").font(.system(size: 11)).foregroundStyle(.secondary) }
+                if candidates.isEmpty { Text("No other lights in Luma yet.").font(.system(size: 11)).foregroundStyle(Color.inkSecondary) }
                 ForEach(candidates) { light in memberRow(light) }
                 Button("Apply to Lights") {}.disabled(true).help(DreamViewDraft.applyBlocker)
-                Text(DreamViewDraft.applyBlocker).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(DreamViewDraft.applyBlocker).font(.system(size: 11)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
             }
             .padding(10).frame(maxWidth: .infinity, alignment: .leading)
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.warning.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
@@ -504,7 +504,7 @@ private struct DreamViewPartners: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(light.name).font(.system(size: 12, weight: .medium))
                     Text(entry == nil ? "\(light.sku) · Bluetooth identity unknown" : (entry?.bleName ?? entry?.bleAddress) != nil ? "\(light.sku) · Bluetooth identity from Govee Home" : "\(light.sku) · no Bluetooth identity in Govee Home")
-                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                        .font(.system(size: 10)).foregroundStyle(Color.inkSecondary)
                 }
             }
             .tint(Color.lumaSwitch).disabled(index == nil && limit.map { draft.members.count >= $0 } == true)
@@ -833,11 +833,11 @@ struct NameRoomForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("NAME").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                Text("NAME").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.inkSecondary)
                 HStack(spacing: 8) {
                     TextField("Name", text: $name).font(.system(size: 17, weight: .semibold)).textFieldStyle(.plain).focused($nameFocused)
                         .onSubmit(save).accessibilityLabel("Light name")
-                    Text("\(name.count)/\(Self.limit)").font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
+                    Text("\(name.count)/\(Self.limit)").font(.system(size: 12)).monospacedDigit().foregroundStyle(Color.inkSecondary)
                         .accessibilityLabel("\(name.count) of \(Self.limit) characters")
                     if !name.isEmpty {
                         Button { name = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary).frame(width: 32, height: 32) }
@@ -850,7 +850,7 @@ struct NameRoomForm: View {
                 .onChange(of: name) { _, value in if value.count > Self.limit { name = String(value.prefix(Self.limit)) } }
                 if let own {
                     Label { Text("Only Luma uses this name. Govee Home still calls it **\(own.name)**.") } icon: { Image(systemName: "info.circle") }
-                        .font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 13)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                     if own.customName != nil {
                         Button { store.rename("", id: deviceID); name = own.name } label: {
                             Label("Use original name", systemImage: "arrow.counterclockwise").font(.system(size: 14, weight: .semibold)).frame(minHeight: 44)
@@ -861,7 +861,7 @@ struct NameRoomForm: View {
                 }
             }
             VStack(alignment: .leading, spacing: 10) {
-                Text("ROOM").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                Text("ROOM").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.inkSecondary)
                 FlowRow(spacing: 8) {
                     ForEach(Array(Set(store.rooms + [room]).filter { !$0.isEmpty }).sorted(), id: \.self) { option in
                         let selected = option == room
@@ -883,7 +883,7 @@ struct NameRoomForm: View {
                     .buttonStyle(.plain)
                 }
                 Text("Rooms group your lights on Home and let you switch a whole room at once.")
-                    .font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 13)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
             }
             #if os(macOS)
             Button(action: save) { Text("Save").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 36) }

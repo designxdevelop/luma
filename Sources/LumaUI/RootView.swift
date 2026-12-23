@@ -295,7 +295,7 @@ struct ActivityView: View {
                                         .frame(width: 14)
                                         .accessibilityLabel(entry.isError ? "Problem" : "")
                                     Text(entry.message).font(.system(size: 13)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                                    Text(entry.time, format: .dateTime.hour().minute().second()).font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
+                                    Text(entry.time, format: .dateTime.hour().minute().second()).font(.system(size: 11).monospacedDigit()).foregroundStyle(Color.inkSecondary)
                                 }
                                 .padding(.horizontal, 16).padding(.vertical, 10)
                                 if entry.id != entries.last?.id { Divider().padding(.leading, 42) }
@@ -303,7 +303,7 @@ struct ActivityView: View {
                         }.padding(.vertical, 4)
                     }
                 }
-                Text("Luma keeps the latest 200 events in memory. They are cleared when you quit.").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("Luma keeps the latest 200 events in memory. They are cleared when you quit.").font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
             }.pagePadding()
         }
     }

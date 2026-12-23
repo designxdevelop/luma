@@ -34,10 +34,10 @@ struct CapabilityValueForm: View {
                 if parameters["elementType"]?.string?.uppercased() == "INTEGER" {
                     IntegerArrayControl(parameters: parameters, value: $value)
                 } else {
-                    Text("Open Advanced below to edit this list.").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("Open Advanced below to edit this list.").font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
                 }
             default:
-                Text("Open Advanced below to edit this value.").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("Open Advanced below to edit this value.").font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
             }
         }
     }
@@ -63,7 +63,7 @@ struct CapabilityValueForm: View {
                 if let minimum = lowerBound, let maximum = upperBound, minimum <= maximum {
                     Stepper("Value", value: integerValue, in: minimum...maximum, step: 1).labelsHidden()
                 }
-                if parameters["unit"]?.string == "unit.percent" { Text("%").foregroundStyle(.secondary) }
+                if parameters["unit"]?.string == "unit.percent" { Text("%").foregroundStyle(Color.inkSecondary) }
                 Spacer(minLength: 0)
             }
             if let minimum = lowerBound, let maximum = upperBound, minimum < maximum, maximum - minimum <= 10_000 {
@@ -71,7 +71,7 @@ struct CapabilityValueForm: View {
                 Slider(value: integerValue, in: minimum...maximum).accessibilityLabel("Integer value")
             }
             if let minimum = lowerBound, let maximum = upperBound {
-                Text("\(numberLabel(minimum))–\(numberLabel(maximum))").font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
+                Text("\(numberLabel(minimum))–\(numberLabel(maximum))").font(.system(size: 11)).foregroundStyle(Color.inkSecondary).monospacedDigit()
             }
         }
     }
@@ -91,7 +91,7 @@ struct CapabilityValueForm: View {
             .pickerStyle(.menu).labelsHidden().fixedSize()
             .accessibilityLabel("Value")
         } else {
-            Text("No options were supplied. Open Advanced below to enter a value.").font(.system(size: 11)).foregroundStyle(.secondary)
+            Text("No options were supplied. Open Advanced below to enter a value.").font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
         }
     }
 
@@ -157,7 +157,7 @@ private struct RGBValueControl: View {
                 guard let rgb = rgbValue(of: color) else { return }
                 value = .number(Double(rgb))
             }), supportsOpacity: false).labelsHidden()
-            Text(String(format: "#%06X", current)).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
+            Text(String(format: "#%06X", current)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Color.inkSecondary)
                 .textSelection(.enabled)
             Spacer(minLength: 0)
         }
@@ -192,7 +192,7 @@ private struct IntegerArrayControl: View {
         VStack(alignment: .leading, spacing: 8) {
             if let range = integerElementRange(parameters), range.count <= 64 {
                 HStack {
-                    Text("\(selected.count) selected").font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
+                    Text("\(selected.count) selected").font(.system(size: 11)).foregroundStyle(Color.inkSecondary).monospacedDigit()
                     Spacer()
                     if range.count <= maximum {
                         Button("Select All") { value = .array(range.map { .number(Double($0)) }) }
@@ -235,10 +235,10 @@ private struct IntegerArrayControl: View {
                 }
                 if let minimum = parameters["elementRange"]?["min"]?.number,
                    let maximum = parameters["elementRange"]?["max"]?.number {
-                    Text("Each value: \(numberLabel(minimum))–\(numberLabel(maximum))").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("Each value: \(numberLabel(minimum))–\(numberLabel(maximum))").font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
                 }
             }
-            Text(sizeLabel).font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(sizeLabel).font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
         }
     }
 

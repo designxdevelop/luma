@@ -92,7 +92,7 @@ struct SegmentPainterCard: View {
                     }
                     if let message { InlineMessage(text: message.text, isError: message.isError) }
                     Text("Segments sharing a value are sent as one command, in segment order.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 11)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

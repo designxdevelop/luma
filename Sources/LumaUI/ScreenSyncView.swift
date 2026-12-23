@@ -92,14 +92,14 @@ struct ScreenSyncView: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(sync.source?.name ?? (audio ? Copy.noAudioSource : Copy.noSource)).font(.system(size: 13, weight: .semibold)).lineLimit(2)
-                        Text(sourceDetail).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(sourceDetail).font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 12)
                     statusPill
                 }
                 if audio && store.demo {
                     Label("Demo home: the lights are simulated, but Audio Sync listens to real audio.", systemImage: "info.circle")
-                        .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 }
                 if let reason = sync.pauseReason, sync.phase == .paused {
                     Label(reason, systemImage: "pause.circle").font(.system(size: 12)).foregroundStyle(Color.warning)
@@ -112,17 +112,17 @@ struct ScreenSyncView: View {
                     #if os(iOS)
                     Text(audio ? "Luma needs microphone access to follow music. You can allow it in Settings › Luma › Microphone, then start again."
                                : "Luma needs camera access to follow the colors on your TV or monitor. You can allow it in Settings › Luma › Camera, then start again.")
-                        .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                     Button("Open Settings") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
                     #else
                     if sync.source?.kind == .camera {
                         Text("Luma needs camera access to follow the colors on your TV. You can allow it in System Settings under Privacy & Security › Camera, then start again.")
-                            .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                         Button("Open Privacy Settings") { NSWorkspace.shared.open(Self.cameraSettings) }
                     } else {
                     Text(audio ? "Luma needs your permission to capture audio. You can allow it in System Settings under Privacy & Security › Screen & System Audio Recording, then start again."
                                : "Luma needs your permission to read a display or window. You can allow it in System Settings under Privacy & Security › Screen & System Audio Recording, then start again.")
-                        .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                     Button("Open Privacy Settings") { NSWorkspace.shared.open(Self.privacySettings) }
                     }
                     #endif
@@ -151,7 +151,7 @@ struct ScreenSyncView: View {
     @ViewBuilder private var statusPill: some View {
         switch sync.phase {
         case .running: StatusPill(text: audio ? "Listening" : "Capturing", icon: audio ? "waveform" : "record.circle.fill", tint: .danger)
-        case .starting: StatusPill(text: "Starting…", tint: .secondary, busy: true)
+        case .starting: StatusPill(text: "Starting…", tint: .inkSecondary, busy: true)
         case .paused: StatusPill(text: "Paused", icon: "pause.circle.fill", tint: .warning)
         case .idle: sync.source == nil ? StatusPill(text: "Off", icon: "circle") : StatusPill(text: "Ready", icon: "checkmark.circle.fill", tint: .success)
         }
@@ -162,7 +162,7 @@ struct ScreenSyncView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Private by design", systemImage: "lock.shield").font(.system(size: 13, weight: .medium))
                 Text(audio ? Copy.audioPrivacy : Copy.privacy)
-                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -209,7 +209,7 @@ struct ScreenSyncView: View {
                     ForEach(items, id: \.0) { title, value in
                         VStack(spacing: 2) {
                             Text("\(value)").font(.system(size: 15, weight: .semibold)).monospacedDigit().foregroundStyle(title == "Errors" && value > 0 ? Color.warning : .primary)
-                            Text(title).font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text(title).font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
                         }.frame(maxWidth: .infinity)
                     }
                 }
@@ -241,7 +241,7 @@ struct ScreenSyncView: View {
                 }
             }
             Text("Manual changes, scenes, schedules, and webhooks take over a light right away. Stopping leaves lights at their last synced color and brightness unless you turn on Restore previous state.")
-                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -254,9 +254,9 @@ struct ScreenSyncView: View {
             LightOrb(device: device, size: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text(device.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                if let issue { Text(issue).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if let issue { Text(issue).font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true) }
                 else if let reason = ownershipIssue ?? excluded { Text(reason).font(.system(size: 12)).foregroundStyle(Color.warning).fixedSize(horizontal: false, vertical: true) }
-                else { Text(device.sku).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1) }
+                else { Text(device.sku).font(.system(size: 12)).foregroundStyle(Color.inkSecondary).lineLimit(1) }
             }
             Spacer(minLength: 8)
             if issue == nil {
@@ -264,7 +264,7 @@ struct ScreenSyncView: View {
                 else if region != nil { previewDot(sync.preview[device.id]) }
                 if audio {
                     if region != nil, let band = band(for: device.id) {
-                        Text(band).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).accessibilityLabel("Follows \(band.lowercased())")
+                        Text(band).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.inkSecondary).accessibilityLabel("Follows \(band.lowercased())")
                     }
                 } else {
                 Picker("Screen region", selection: Binding(get: { region ?? .full }, set: { sync.setRegion($0, for: device.id) })) {
@@ -342,15 +342,15 @@ struct ScreenSyncView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Vivid colors").font(.system(size: 13, weight: .medium))
                             Text("Favors colorful parts of the picture over gray, white, and text, so lights stay colorful.")
-                                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .lumaSwitch().controlSize(.small)
                     restoreToggle
                     Text("Edge depth sets how far edges, corners, and half edges reach into the picture.")
-                        .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                     Text("Lights update a few times per second over your local network; hardware timing varies. Capture runs at up to \(ScreenSyncTiming.fps) frames per second; light updates are capped separately.")
-                        .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -361,7 +361,7 @@ struct ScreenSyncView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Restore previous state").font(.system(size: 13, weight: .medium))
                 Text("When you press Stop, stop from the menu bar, or quit Luma, send each synced light back to the brightness and color it had before. Local network only. Lights you changed by hand are left alone, and automatic stops (sleep, lock, errors) don't restore.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .lumaSwitch().controlSize(.small)
@@ -385,7 +385,7 @@ struct ScreenSyncView: View {
                         .pickerStyle(.segmented).frame(maxWidth: 260).accessibilityLabel("Audio Sync style")
                         Text(sync.audioOptions.style == .pulse ? "Every light pulses with the loudness, colored by the balance of bass and treble."
                                                                : "Lights spread from bass to treble in name order; each follows its band.")
-                            .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                     }
                     tuningRow("Sensitivity", low: "Less", high: "More", value: sensitivity,
                               range: AudioSyncOptions.sensitivityRange, spoken: sensitivity,
@@ -404,7 +404,7 @@ struct ScreenSyncView: View {
                               binding: Binding(get: { sync.settings.threshold }, set: { sync.settings.threshold = ($0 * 1000).rounded() / 1000 }))
                     restoreToggle
                     Text("Lights never drop below a fifth of the cap, so they don't black out between beats. Brightness rises in 50 ms and falls over the release time, which damps fast flashing. Lights update a few times per second over your local network, so this is rhythmic ambience, not beat-exact flashing.")
-                        .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -419,13 +419,13 @@ struct ScreenSyncView: View {
             HStack {
                 Text(title).font(.system(size: 13, weight: .medium))
                 Spacer()
-                Text(value).font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit()
+                Text(value).font(.system(size: 12)).foregroundStyle(Color.inkSecondary).monospacedDigit()
             }
             HStack(spacing: 8) {
-                Text(low).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(low).font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
                 Slider(value: binding, in: range)
                     .accessibilityLabel(title).accessibilityValue(spoken)
-                Text(high).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(high).font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
             }
         }
     }
@@ -444,7 +444,7 @@ struct ScreenSyncIndicator: View {
                     HStack(spacing: 8) {
                         Circle().fill(paused ? Color.warning : Color.danger).frame(width: 8, height: 8)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(sync.title).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+                            Text(sync.title).font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.inkSecondary).textCase(.uppercase)
                             Text(paused ? "Paused" : "\(listening ? "Listening" : "Capturing") · \(sync.source?.name ?? "Screen")").font(.system(size: 12, weight: .medium)).lineLimit(1)
                         }
                         Spacer(minLength: 0)
@@ -481,18 +481,18 @@ private struct AudioMeter: View {
                         VStack(spacing: 4) {
                             HStack(alignment: .bottom, spacing: 4) { ForEach(Array(levels.bands.enumerated()), id: \.offset) { i, v in bar(v, hue: Double(i) / 7 * AudioReactive.hueSpan) } }
                                 .frame(height: 64)
-                            HStack { Text("Bass"); Spacer(); Text("Treble") }.font(.system(size: 11)).foregroundStyle(.secondary)
+                            HStack { Text("Bass"); Spacer(); Text("Treble") }.font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
                         }
                         VStack(spacing: 4) {
                             bar(levels.level, hue: nil).frame(width: 18, height: 64)
-                            Text("Level").font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text("Level").font(.system(size: 11)).foregroundStyle(Color.inkSecondary)
                         }
                     }
                     .accessibilityElement(children: .ignore).accessibilityLabel("Audio level")
                     .accessibilityValue("\(Int((levels.level * 100).rounded())) percent loudness")
                 } else {
                     Label("No signal yet. Play something, or check that the source is making sound.", systemImage: "waveform.slash")
-                        .font(.system(size: 12)).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                        .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
                 }
             }
         }

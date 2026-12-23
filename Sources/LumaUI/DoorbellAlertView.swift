@@ -20,7 +20,7 @@ struct DoorbellAlertSection: View {
                     header
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         testButton
-                        Text(alert.status).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(alert.status).font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                             .accessibilityLabel("Last alert: \(alert.status)")
                     }
                     if let error { InlineMessage(text: error) }
@@ -44,17 +44,17 @@ struct DoorbellAlertSection: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Image(systemName: "bell.badge.fill").font(.system(size: 24)).foregroundStyle(config.enabled ? Color.lumaAccent : .secondary).accessibilityHidden(true)
+            Image(systemName: "bell.badge.fill").font(.system(size: 24)).foregroundStyle(config.enabled ? Color.lumaAccent : .inkSecondary).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text("Flash lights when the doorbell rings").font(.system(size: 14, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                     switch alert.phase {
-                    case .idle: StatusPill(text: config.enabled ? "On" : "Off", tint: config.enabled ? .success : .secondary)
+                    case .idle: StatusPill(text: config.enabled ? "On" : "Off", tint: config.enabled ? .success : .inkSecondary)
                     case .starting, .flashing: StatusPill(text: "Flashing", tint: .warning, busy: true)
-                    case .restoring: StatusPill(text: "Restoring", tint: .secondary, busy: true)
+                    case .restoring: StatusPill(text: "Restoring", tint: .inkSecondary, busy: true)
                     }
                 }
-                Text("Slow pulses, then each light goes back to exactly how it was.").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("Slow pulses, then each light goes back to exactly how it was.").font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
             }
             Spacer(minLength: 12)
             Toggle("Doorbell alert", isOn: binding(\.enabled)).labelsHidden().lumaSwitch()
@@ -72,9 +72,9 @@ struct DoorbellAlertSection: View {
 
     private var targets: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Rooms").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+            Text("Rooms").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.inkSecondary)
             Text("Lights in these rooms when the bell rings, so a light you add to a room is included. Appliances are never touched.")
-                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
             FlowRooms(rooms: Array(Set(store.lights.map(\.room))).sorted(), selected: Set(config.rooms)) { room, on in
                 edit { $0.rooms = on ? $0.rooms + [room] : $0.rooms.filter { $0 != room } }
             }
@@ -105,7 +105,7 @@ struct DoorbellAlertSection: View {
             Stepper("Brightest: \(config.brightnessCap)%", value: binding(\.brightnessCap), in: 10...100, step: 10)
             Stepper("Ignore new rings for \(config.cooldownSeconds) s after an alert", value: binding(\.cooldownSeconds), in: DoorbellAlertConfig.cooldownRange, step: 10)
             Text("Lights in Screen or Audio Sync, with DreamView on, or being changed are skipped. Cloud-only lights hold the color instead of pulsing, to stay inside Govee’s limits. Change a light during the alert and it stays as you set it.")
-                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
         }.font(.system(size: 13))
     }
 
@@ -134,10 +134,10 @@ struct DoorbellAlertSection: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("Alexa and your doorbell").font(.system(size: 14, weight: .semibold))
-                StatusPill(text: alert.relayState, tint: alert.relayState.hasPrefix("Connected") ? .success : .secondary)
+                StatusPill(text: alert.relayState, tint: alert.relayState.hasPrefix("Connected") ? .success : .inkSecondary)
             }
             Text("An Alexa routine (When the doorbell is pressed → Control scene “Doorbell Alert”) reaches Luma through a small relay you deploy to your own accounts. Luma connects out to it; nothing on this \(PlatformCopy.device) is opened to the internet. Luma must be running and awake\(PlatformCopy.device == "Mac" ? "" : ", and in the foreground on iPhone and iPad").")
-                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
             if config.relayURL == nil || !alert.relayTokenSaved {
                 TextField("Relay address (https://…)", text: $relayURL).textFieldStyle(.roundedBorder).autocorrectionDisabled()
                 SecureField("Relay token (HUB_TOKEN)", text: $relayToken).textFieldStyle(.roundedBorder)
@@ -155,12 +155,12 @@ struct DoorbellAlertSection: View {
                         Text(pairing.code).font(.system(size: 22, weight: .semibold, design: .monospaced)).textSelection(.enabled)
                             .accessibilityLabel("Pairing code \(pairing.code.map(String.init).joined(separator: " "))")
                         Text("Enter this when the Alexa app asks you to link Luma. Expires \(Date(timeIntervalSince1970: pairing.expiresAt).formatted(date: .omitted, time: .shortened)).")
-                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                            .font(.system(size: 12)).foregroundStyle(Color.inkSecondary)
                     }
                 }
             }
             Text("Set-up steps: docs/DOORBELL-ALERT.md in the Luma repository. Home Assistant and scripts can also ring with POST /v1/alerts/doorbell on the webhook server.")
-                .font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled)
+                .font(.system(size: 11)).foregroundStyle(Color.inkSecondary).textSelection(.enabled)
         }
     }
 }
@@ -171,7 +171,7 @@ private struct FlowRooms: View {
     let selected: Set<String>
     let toggle: (String, Bool) -> Void
     var body: some View {
-        if rooms.isEmpty { Text("No rooms yet.").font(.system(size: 12)).foregroundStyle(.secondary) }
+        if rooms.isEmpty { Text("No rooms yet.").font(.system(size: 12)).foregroundStyle(Color.inkSecondary) }
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), alignment: .leading)], alignment: .leading, spacing: 8) {
             ForEach(rooms, id: \.self) { room in
                 let on = selected.contains(room)

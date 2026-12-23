@@ -15,14 +15,14 @@ struct CommandPaletteView: View {
         let selected = results.first { $0.id == selection } ?? results.first
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").foregroundStyle(Color.inkSecondary)
                 TextField("Search commands", text: $query)
                     .textFieldStyle(.plain).font(.title3).focused($focused)
                     .submitLabel(.go).onSubmit { if let selected { execute(selected) } }
                     .onKeyPress(.downArrow) { move(1, in: results, from: selected); return .handled }
                     .onKeyPress(.upArrow) { move(-1, in: results, from: selected); return .handled }
                 Button { dismiss() } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Close command palette")
+                    .buttonStyle(.plain).foregroundStyle(Color.inkSecondary).accessibilityLabel("Close command palette")
                     .keyboardShortcut(.cancelAction)
             }.padding()
             Divider()
@@ -37,7 +37,7 @@ struct CommandPaletteView: View {
                                 let badge = category(action.kind)
                                 Button { execute(action) } label: {
                                     HStack(spacing: 10) {
-                                        Image(systemName: badge.icon).foregroundStyle(.secondary).frame(width: 20)
+                                        Image(systemName: badge.icon).foregroundStyle(Color.inkSecondary).frame(width: 20)
                                         Text(action.title).multilineTextAlignment(.leading)
                                         Spacer()
                                         StatusPill(text: badge.title)
