@@ -177,8 +177,9 @@ private struct FlowRooms: View {
                 let on = selected.contains(room)
                 Button { toggle(room, !on) } label: {
                     Label(room, systemImage: on ? "checkmark.circle.fill" : "circle").font(.system(size: 13)).lineLimit(1)
+                        .foregroundStyle(on ? Color.white : .ink)
                 }
-                .buttonStyle(.bordered).tint(on ? .lumaAccent : .secondary)
+                .buttonStyle(.borderedProminent).tint(on ? .lumaAccentFill : .well)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }

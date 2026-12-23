@@ -893,7 +893,7 @@ struct NameRoomForm: View {
         }
         #if os(iOS)
         // Paper 04: Save sits in the navigation bar on iPhone and iPad.
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).fontWeight(.semibold).tint(Color.lumaAccentFill).disabled(saveDisabled) } }
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).fontWeight(.semibold).prominentButton().disabled(saveDisabled) } }
         #endif
         .onAppear {
             guard let own else { return }

@@ -121,10 +121,13 @@ struct FloorPlanView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(store.floorPlans) { floor in
-                        Button(floor.name) { selectedID = floor.id.uuidString }
-                            .buttonStyle(.bordered).tint(floor.id == plan?.id ? .lumaAccent : .secondary)
-                            .frame(minHeight: 44)
-                            .accessibilityAddTraits(floor.id == plan?.id ? .isSelected : [])
+                        let selected = floor.id == plan?.id
+                        Button { selectedID = floor.id.uuidString } label: {
+                            Text(floor.name).foregroundStyle(selected ? Color.white : .ink)
+                        }
+                        .buttonStyle(.borderedProminent).tint(selected ? .lumaAccentFill : .surface)
+                        .frame(minHeight: 44)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                     addMenu(label: Label("Add floor", systemImage: "plus"), replace: false)
                         .frame(minHeight: 44)
@@ -183,7 +186,7 @@ struct FloorPlanView: View {
                         guard let data = importing else { return }
                         attempt { selectedID = try store.importFloorPlan(name: newName, image: data).uuidString; editing = true }
                         importing = nil
-                    }.tint(Color.lumaAccentFill).disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }.prominentButton().disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }
@@ -227,7 +230,7 @@ struct FloorPlanView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showingSpatialGradient = false } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Paint") { if let plan { applySpatialGradient(to: plan) } }
-                        .tint(Color.lumaAccentFill).disabled(plan?.pins.isEmpty ?? true)
+                        .prominentButton().disabled(plan?.pins.isEmpty ?? true)
                 }
             }
         }
