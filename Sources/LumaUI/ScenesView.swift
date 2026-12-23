@@ -77,23 +77,19 @@ struct ScenesView: View {
         let scenes = store.home.scenes
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                PageHeader(title: "Scenes", subtitle: scenes.isEmpty
-                           ? PlatformCopy.scenesEmpty
-                           : "\(scenes.count) \(scenes.count == 1 ? "scene" : "scenes") · \(PlatformCopy.scenesWhere)") {
-                    Button("Import…", systemImage: "square.and.arrow.down") { importing = true }
+                PageHeader(title: "Scenes", subtitle: scenes.isEmpty ? PlatformCopy.scenesEmpty : "\(scenes.count) \(scenes.count == 1 ? "scene" : "scenes")") {
+                    Button("Import", systemImage: "square.and.arrow.down") { importing = true }
+                        .buttonStyle(SlabButtonStyle(fill: .clear, inset: 8))
                         .help("Import a scene from a JSON file")
-                    Button("New Scene", systemImage: "plus") { showNew = true }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(store.devices.isEmpty)
-                        .help(store.devices.isEmpty ? "Connect your lights first" : "Save your current lighting as a scene")
+                    newSceneButton.buttonStyle(.slab)
                 }
                 if let errorText { InlineMessage(text: errorText) }
                 if store.runningSceneID != nil { runningBanner } else if let point = store.restorePoint { restoreBanner(point) }
                 if scenes.isEmpty { emptyState } else { sceneGrid(scenes) }
-                if !store.sceneCapableLights.isEmpty || store.loadedSceneCount > 0 { goveeScenesCard }
+                if !store.sceneCapableLights.isEmpty || store.loadedSceneCount > 0 { goveeScenes }
                 if !store.runs.isEmpty { recentRuns }
-                Text("Scenes run their steps in order, with optional pauses in between. Stopping a scene skips the remaining steps. After a scene, Restore puts each light's power, brightness, and color back to how they were before it ran.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("Scenes run their steps in order, with optional pauses in between. \(PlatformCopy.scenesWhere) Stopping a scene skips the remaining steps. After a scene, Restore puts each light's power, brightness, and color back to how they were before it ran.")
+                    .scaledFont(13).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
             }
             .pagePadding()
         }
@@ -119,166 +115,150 @@ struct ScenesView: View {
 
     // MARK: Sections
 
+    private var newSceneButton: some View {
+        Button("New Scene", systemImage: "plus") { showNew = true }
+            .disabled(store.devices.isEmpty)
+            .help(store.devices.isEmpty ? "Connect your lights first" : "Save your current lighting as a scene")
+    }
+
     private var runningBanner: some View {
         let id = store.runningSceneID
         let name = store.home.scenes.first { $0.id == id }?.name ?? store.runs.first { $0.status == "running" }?.name ?? "scene"
-        return Card(padding: 12) {
-            HStack(spacing: 12) {
-                ProgressView().controlSize(.small)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Running \(name)").font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Text("Stopping skips the remaining steps. It doesn't undo commands already sent.").font(.system(size: 12)).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                Button("Stop", systemImage: "stop.fill") { store.stopScene() }
-                    .help("Stop the running scene")
-            }
+        return StatusCard(title: "Running \(name)", detail: "Stopping skips the remaining steps. It doesn't undo commands already sent.") {
+            Button("Stop", systemImage: "stop.fill") { store.stopScene() }.buttonStyle(.filled)
+                .help("Stop the running scene")
         }
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.lumaAccent.opacity(0.4)))
     }
 
-    /// Govee's built-in and DIY scenes live on each light (Effects tab); this downloads them all at once.
-    private var goveeScenesCard: some View {
-        Card(padding: 14) {
-            HStack(spacing: 12) {
-                Image(systemName: "wand.and.stars").font(.system(size: 18)).foregroundStyle(Color.lumaAccent)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Govee scenes").font(.system(size: 13, weight: .semibold))
-                    Text(goveeScenesDetail).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    private func restoreBanner(_ point: LightScene) -> some View {
+        let count = Set(point.steps.map(\.deviceID)).count
+        return StatusCard(title: point.name, detail: "Put \(count) \(count == 1 ? "light" : "lights") back to \(count == 1 ? "its" : "their") power, brightness, and color from before the scene. Effects and DreamView aren't undone.",
+                          icon: "arrow.uturn.backward", stacked: true) {
+            Button("Dismiss") { store.restorePoint = nil }
+                .buttonStyle(SlabButtonStyle(fill: .canvas, radius: 22, wide: true))
+            Button("Restore") {
+                do { try store.restoreBeforeScene(); errorText = nil } catch { errorText = error.localizedDescription }
+            }
+            .buttonStyle(SlabButtonStyle(tint: .white, fill: .lumaAccentFill, radius: 22, wide: true))
+            .help("Restore the lights to how they were before the last scene")
+        }
+    }
+
+    /// Govee's built-in and DIY scenes live on each light (under Effects); this downloads them all at once.
+    private var goveeScenes: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 4) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Govee scenes").tracking(-0.65).scaledFont(compactSpacing(16, 20), .bold).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                    Text(goveeScenesDetail).scaledFont(compactSpacing(13, 14)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
-                if !store.sceneCapableLights.isEmpty {
-                    Button { Task { await store.loadAllDeviceScenes() } } label: {
-                        HStack(spacing: 6) {
-                            if store.sceneLoadProgress != nil { ProgressView().controlSize(.small) }
-                            Text(store.loadedSceneCount == 0 ? "Load for All Lights" : "Refresh All")
-                        }
-                    }
-                    .disabled(!store.cloudConnected || store.sceneLoadProgress != nil)
-                    .help(store.cloudConnected ? "Download each light's built-in and DIY scenes from Govee" : "Connect your Govee account in Settings first")
-                }
                 if store.loadedSceneCount > 0 {
-                    Button("Browse", systemImage: "magnifyingglass") { browsingGovee = true }
-                        .buttonStyle(.borderedProminent)
-                        .help("Search Govee scenes by room or light and apply one with a tap")
+                    if !store.sceneCapableLights.isEmpty { loadScenesButton.labelStyle(.iconOnly).buttonStyle(SlabButtonStyle(fill: .clear)) }
+                    Button { browsingGovee = true } label: {
+                        HStack(spacing: 7) { Text("Browse"); Image(systemName: "chevron.right").scaledFont(12, .semibold) }
+                    }
+                    .buttonStyle(SlabButtonStyle(tint: .lumaAccent, fill: .clear, inset: 4))
+                    .help("Search Govee scenes by room or light and apply one with a tap")
                 }
             }
+            if store.loadedSceneCount == 0 { loadScenesButton.buttonStyle(SlabButtonStyle(tint: .lumaAccent)) }
         }
+    }
+    private var loadScenesButton: some View {
+        Button { Task { await store.loadAllDeviceScenes() } } label: {
+            Label { Text(store.loadedSceneCount == 0 ? "Load for All Lights" : "Refresh all Govee scenes") } icon: {
+                if store.sceneLoadProgress != nil { ProgressView().controlSize(.small) }
+                else { Image(systemName: store.loadedSceneCount == 0 ? "arrow.down.circle" : "arrow.clockwise") }
+            }
+        }
+        .disabled(!store.cloudConnected || store.sceneLoadProgress != nil)
+        .help(store.cloudConnected ? "Download each light's built-in and DIY scenes from Govee" : "Connect your Govee account in Settings first")
     }
     private var goveeScenesDetail: String {
         let lights = store.sceneCapableLights.count
         if let progress = store.sceneLoadProgress { return "Loading \(progress.done) of \(progress.total) lights…" }
         if store.loadedSceneCount == 0 { return "\(lights) of your lights have Govee's built-in scenes. Load them, then browse and apply one with a tap." }
-        return "\(store.loadedSceneCount) built-in and DIY scenes loaded. Browse by room or light and tap one to apply it."
-    }
-
-    private func restoreBanner(_ point: LightScene) -> some View {
-        let count = Set(point.steps.map(\.deviceID)).count
-        return Card(padding: 12) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: "arrow.uturn.backward.circle").font(.system(size: 18)).foregroundStyle(Color.lumaAccent)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(point.name).font(.system(size: 13, weight: .semibold))
-                        Text("Put \(count) \(count == 1 ? "light" : "lights") back to \(count == 1 ? "its" : "their") power, brightness, and color from before the scene. Effects and DreamView aren't undone.")
-                            .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                HStack(spacing: 8) {
-                    Spacer()
-                    Button("Dismiss") { store.restorePoint = nil }
-                    Button("Restore", systemImage: "arrow.uturn.backward") {
-                        do { try store.restoreBeforeScene(); errorText = nil } catch { errorText = error.localizedDescription }
-                    }.buttonStyle(.borderedProminent).fixedSize().help("Restore the lights to how they were before the last scene")
-                }
-            }
-        }
+        return "\(store.loadedSceneCount) built-in and DIY scenes loaded"
     }
 
     private var emptyState: some View {
-        Card {
-            EmptyState(icon: "sparkles", title: "No scenes yet",
-                       message: store.devices.isEmpty
-                       ? "Connect your lights first, then save them the way you like them as a scene."
-                       : "Set your lights the way you like them, then save it as a scene. You can run it later with one click, a schedule, or a webhook.") {
-                Button("New Scene", systemImage: "plus") { showNew = true }
-                    .buttonStyle(.borderedProminent).disabled(store.devices.isEmpty)
+        VStack(alignment: .leading, spacing: 0) {
+            SceneArt(landscape: .dunes).frame(height: 151)
+            VStack(alignment: .leading, spacing: 5) {
+                Text("No scenes yet").tracking(-0.65).scaledFont(20, .bold).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                Text(store.devices.isEmpty
+                     ? "Connect your lights first, then save them the way you like them as a scene."
+                     : "Set your lights the way you like them, then save it as a scene. You can run it later with one click, a schedule, or a webhook.")
+                    .scaledFont(14).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
+                newSceneButton.buttonStyle(.filled).padding(.top, 8)
             }
+            .padding(15)
         }
+        .background(Color.surface).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .frame(maxWidth: 480)
     }
 
     private func sceneGrid(_ scenes: [LightScene]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
             ForEach(scenes) { card($0) }
         }
     }
 
     private func card(_ scene: LightScene) -> some View {
         let running = store.runningSceneID == scene.id
-        let lights = Set(scene.steps.map(\.deviceID)).count
-        let total = scene.steps.reduce(0) { $0 + $1.delayMilliseconds }
-        var summary = "\(lights) \(lights == 1 ? "light" : "lights") · \(scene.steps.count) \(scene.steps.count == 1 ? "step" : "steps")"
-        if total > 0 { summary += " · \(formatSeconds(total))" }
-        let colors = sceneColors(scene)
-        return Card(padding: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                // Paper 06: a banner of the scene's own colors, with the icon tile overlapping its bottom edge.
-                LinearGradient(colors: colors.count > 1 ? colors : [colors.first ?? Color.lumaAccent.opacity(0.35), (colors.first ?? Color.lumaAccent).opacity(0.15)],
-                               startPoint: .leading, endPoint: .trailing)
-                    .frame(height: 64)
-                    .overlay(alignment: .topTrailing) {
-                        Menu { sceneActions(scene) } label: {
-                            Image(systemName: "ellipsis").font(.system(size: 14, weight: .bold)).foregroundStyle(.primary)
-                                .frame(width: 30, height: 30).background(.ultraThinMaterial, in: Circle())
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }
-                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                        .help("More actions")
-                        .accessibilityLabel("More actions for \(scene.name)")
-                    }
-                    .overlay(alignment: .bottomLeading) {
-                        SceneSwatch(scene: scene, size: 46, glowing: running)
-                            .overlay(RoundedRectangle(cornerRadius: 12.5, style: .continuous).strokeBorder(Color.surface, lineWidth: 2.5))
-                            .offset(x: 16, y: 22)
-                    }
-                    .zIndex(1)
-                // Title and Run/Stop share a row; at large Dynamic Type the button drops below.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { sceneTitle(scene, summary: summary, running: running); Spacer(minLength: 8); runButton(scene, running: running) }
-                    VStack(alignment: .leading, spacing: 10) { sceneTitle(scene, summary: summary, running: running); runButton(scene, running: running) }
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return VStack(spacing: 0) {
+            SceneArt(scene).frame(height: 151)
+            // Title and actions share a row; a long name or large text puts the actions below.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) { sceneTitle(scene, running: running); Spacer(minLength: 8); runButton(scene, running: running); sceneMenu(scene) }
+                VStack(alignment: .leading, spacing: 8) {
+                    sceneTitle(scene, running: running)
+                    HStack(spacing: 0) { runButton(scene, running: running); sceneMenu(scene) }
                 }
-                .padding(.horizontal, 16).padding(.top, 30).padding(.bottom, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.leading, 15).padding(.trailing, 10).padding(.vertical, 12).frame(minHeight: 76)
         }
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(running ? Color.lumaAccent : .clear, lineWidth: 1.5))
-        .shadow(color: (colors.first ?? .clear).opacity(running ? 0.45 : 0.16), radius: running ? 20 : 12, y: 5)
-        .animation(.easeInOut(duration: 0.4), value: running)
+        .background(Color.surface).clipShape(shape)
+        .overlay { if running { shape.strokeBorder(Color.lumaAccent, lineWidth: 2) } }
         .sensoryFeedback(.impact(weight: .medium), trigger: running)
         .contextMenu { sceneActions(scene) }
     }
 
-    private func sceneTitle(_ scene: LightScene, summary: String, running: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(scene.name).font(.headline).lineLimit(2)
-            if running { Text("Running…").font(.subheadline.weight(.semibold)).foregroundStyle(Color.lumaAccent) }
-            else { Text(summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+    private func sceneTitle(_ scene: LightScene, running: Bool) -> some View {
+        let lights = Set(scene.steps.map(\.deviceID)).count
+        let total = scene.steps.reduce(0) { $0 + $1.delayMilliseconds }
+        var summary = "\(lights) \(lights == 1 ? "light" : "lights") · \(scene.steps.count) \(scene.steps.count == 1 ? "step" : "steps")"
+        if total > 0 { summary += " · \(formatSeconds(total))" }
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(scene.name).tracking(-0.65).scaledFont(20, .bold).foregroundStyle(Color.ink).lineLimit(2)
+            Text(running ? "Running…" : summary).scaledFont(14, running ? .semibold : .regular).foregroundStyle(running ? Color.lumaAccent : Color.inkSecondary).lineLimit(2)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private func runButton(_ scene: LightScene, running: Bool) -> some View {
         if running {
-            Button("Stop", systemImage: "stop.fill") { store.stopScene() }
-                .buttonStyle(.borderedProminent).tint(.primary).buttonBorderShape(.capsule).frame(minHeight: 44)
+            Button("Stop", systemImage: "stop.fill") { store.stopScene() }.buttonStyle(.filled)
                 .accessibilityLabel("Stop \(scene.name)")
         } else {
-            Button("Run", systemImage: "play.fill") { run(scene) }
-                .buttonStyle(.bordered).buttonBorderShape(.capsule).frame(minHeight: 44)
+            Button("Run", systemImage: "play.fill") { run(scene) }.buttonStyle(.pill)
                 .disabled(store.runningSceneID != nil)
                 .help(store.runningSceneID != nil ? "Another scene is running" : "Run this scene")
                 .accessibilityLabel("Run \(scene.name)")
         }
+    }
+
+    private func sceneMenu(_ scene: LightScene) -> some View {
+        Menu { sceneActions(scene) } label: {
+            Image(systemName: "ellipsis").scaledFont(17, .semibold).foregroundStyle(Color.ink)
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help("More actions")
+        .accessibilityLabel("More actions for \(scene.name)")
     }
 
     @ViewBuilder private func sceneActions(_ scene: LightScene) -> some View {
@@ -308,19 +288,19 @@ struct ScenesView: View {
         let (label, icon, tint, busy): (String, String?, Color, Bool) = switch run.status {
         case "completed": ("Completed", "checkmark.circle.fill", .success, false)
         case "running": ("Running", nil, .lumaAccent, true)
-        case "cancelled": ("Stopped", "stop.circle", .secondary, false)
+        case "cancelled": ("Stopped", "stop.circle", .inkSecondary, false)
         case "failed": ("Failed", "exclamationmark.triangle.fill", .danger, false)
-        default: (run.status.capitalized, nil, .secondary, false)
+        default: (run.status.capitalized, nil, .inkSecondary, false)
         }
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(run.name).font(.system(size: 13)).lineLimit(1)
+                Text(run.name).scaledFont(compactSpacing(13, 15), .medium).foregroundStyle(Color.ink).lineLimit(1)
                 if let error = run.error, run.status == "failed" {
-                    Text(error).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                    Text(error).scaledFont(compactSpacing(11, 13)).foregroundStyle(Color.inkSecondary).lineLimit(2)
                 }
             }
             Spacer(minLength: 8)
-            Text(run.startedAt.formatted(.relative(presentation: .named))).font(.system(size: 12)).foregroundStyle(.secondary)
+            Text(run.startedAt.formatted(.relative(presentation: .named))).scaledFont(compactSpacing(12, 13)).foregroundStyle(Color.inkSecondary)
             StatusPill(text: label, icon: icon, tint: tint, busy: busy)
                 .help(run.error ?? label)
         }
@@ -442,7 +422,7 @@ private struct NewSceneSheet: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("Save Scene", action: save).keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
+                    .prominentButton()
                     .disabled(trimmedName.isEmpty || selected.isEmpty)
             }
         }
@@ -520,7 +500,7 @@ struct SceneEditor: View {
             DisclosureGroup("Advanced") {
                 VStack(alignment: .leading, spacing: 4) {
                     // A closure, not `setJSONMode(_:)`: that method reference crashes Swift 6.3 IRGen (Xcode 26).
-                    Toggle("Edit as JSON", isOn: Binding(get: { jsonMode }, set: { setJSONMode($0) }))
+                    Toggle("Edit as JSON", isOn: Binding(get: { jsonMode }, set: { setJSONMode($0) })).tint(Color.lumaSwitch)
                     Text("For power users and effects the step editor doesn't cover. Switching back checks your changes.")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 }.padding(.top, 6)
@@ -529,7 +509,7 @@ struct SceneEditor: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("Save Changes", action: save).keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
+                    .prominentButton()
             }
         }
         .padding(24).sheetFrame(width: 720, height: 620).background(Color.canvas)
