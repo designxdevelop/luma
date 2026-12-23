@@ -33,14 +33,15 @@ import LumaCore
     /// Returns a complete current snapshot, including tombstones. A pending
     /// mutation is acknowledged by the caller only when an equal returned
     /// mutation exists; a newer returned mutation instead wins the merge.
-    func exchange(_ pending: [SyncMutation]) async throws -> [SyncMutation] {
+    func exchange(_ pending: [SyncMutation], expectedAccount: String) async throws -> [SyncMutation] {
         try Task.checkCancellation()
         let account = try await accountID()
+        guard account == expectedAccount else { throw Failure.accountChanged }
         _ = try await database.save(CKRecordZone(zoneID: zoneID))
         for mutation in pending {
             try Task.checkCancellation()
             guard try await accountID() == account else { throw Failure.accountChanged }
-            try await save(mutation)
+            try await save(mutation, account: account)
         }
         var token: CKServerChangeToken?
         var records: [CKRecord.ID: SyncMutation] = [:]
@@ -67,7 +68,7 @@ import LumaCore
         return CKRecord.ID(recordName: name, zoneID: zoneID)
     }
 
-    private func save(_ mutation: SyncMutation) async throws {
+    private func save(_ mutation: SyncMutation, account: String) async throws {
         guard mutation.counter <= UInt64(Int64.max), (mutation.value?.count ?? 0) <= maximumAssetBytes else {
             throw Failure.oversizedValue
         }
@@ -106,6 +107,8 @@ import LumaCore
                 }
             }
             do {
+                try Task.checkCancellation()
+                guard try await accountID() == account else { throw Failure.accountChanged }
                 let result = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .ifServerRecordUnchanged)
                 guard let saved = result.saveResults[id] else { throw Failure.malformedRecord }
                 _ = try saved.get()
