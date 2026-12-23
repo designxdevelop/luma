@@ -34,12 +34,7 @@ struct DeviceSheet: View {
         NavigationStack(path: $path) {
             Group {
                 if let device {
-                    ScrollView { main(device).padding(compactSpacing(24, 16)) }
-                        // The sheet is lit by the light it controls.
-                        .background(alignment: .top) {
-                            AmbientGlow(colors: device.isLit ? device.lookColors.enumerated().filter { $0.offset.isMultiple(of: max(1, device.lookColors.count / 5)) }.map(\.element) : [])
-                                .frame(height: 340).ignoresSafeArea(edges: .top)
-                        }
+                    ScrollView { main(device).padding(.horizontal, compactSpacing(24, pageMargin)).padding(.top, compactSpacing(4, 16)).padding(.bottom, 24) }
                         .navigationDestination(for: Route.self) { route in
                             ScrollView {
                                 VStack(alignment: .leading, spacing: 16) {
@@ -92,107 +87,108 @@ struct DeviceSheet: View {
 
     // MARK: Main page
 
-    @ViewBuilder private func main(_ device: LightDevice) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+    private func main(_ device: LightDevice) -> some View {
+        VStack(spacing: 0) {
             header(device)
-            DeviceReadingsCard(readings: store.readings[device.id]?.list ?? [], readAt: store.readings[device.id]?.at)
-            if DreamView.capability(of: device) != nil { DreamViewCard(store: store, device: device) }
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(spacing: 12) {
+                DeviceReadingsCard(readings: store.readings[device.id]?.list ?? [], readAt: store.readings[device.id]?.at)
                 BrightnessBar(store: store, device: device)
-                Text(device.connection == .local ? "Drag anywhere on the bar · confirmed by the light" : "Drag anywhere on the bar")
-                    .font(.system(size: 12)).foregroundStyle(.secondary).padding(.leading, 4)
-            }
-            let color = device.supports("colorRgb"), white = device.supports("colorTemperatureK")
-            if color && white {
-                Picker("Light mode", selection: $mode) { Text("Color").tag(Mode.color); Text("White").tag(Mode.white) }
-                    .pickerStyle(.segmented).labelsHidden()
-            }
-            if color && (mode == .color || !white) { ColorCard(store: store, device: device) }
-            if white && (mode == .white || !color) { WhiteCard(store: store, device: device) }
-            Card(padding: 0) {
-                VStack(spacing: 0) {
-                    row(.effects, icon: "wand.and.stars", title: "Effects", detail: "Govee scenes, music, segments")
-                    Divider().padding(.leading, 60)
-                    Button { showingSleepWake = true } label: {
-                        HStack(spacing: 14) {
-                            Image(systemName: "moon.stars").font(.system(size: 15)).foregroundStyle(.primary)
-                                .frame(width: 32, height: 32).background(Color.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Sleep fade & sunrise wake").font(.system(size: 15, weight: .medium)).foregroundStyle(.primary)
-                                let subtitle = store.transitions.active["device:\(device.id)"].map {
-                                    "\($0.plan.kind.rawValue) · \(Int(($0.progress * 100).rounded()))%"
-                                } ?? "Gradual dim-out or dawn warmup"
-                                Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.tertiary)
-                        }
-                        .padding(.horizontal, 14).frame(minHeight: 60).contentShape(Rectangle())
+                look(device)
+                if DreamView.capability(of: device) != nil { DreamViewCard(store: store, device: device) }
+                options(device).padding(.top, 6)
+                VStack(spacing: 6) {
+                    Button { lookName = device.name; savingLook = true } label: {
+                        Label("Save this look as a scene", systemImage: "plus").tracking(-0.4).scaledFont(16, .semibold).frame(minHeight: compactSpacing(36, 51))
                     }
-                    .buttonStyle(.plain)
-                    Divider().padding(.leading, 60)
-                    row(.name, icon: "pencil", title: "Name & room", detail: "Rename it, move it to a room")
-                    Divider().padding(.leading, 60)
-                    row(.details, icon: "info.circle", title: "About this light", detail: "Model, connection, device ID, refresh")
+                    .buttonStyle(SlabButtonStyle(tint: .lumaAccent, wide: true))
+                    if let lookMessage { InlineMessage(text: lookMessage.text, isError: lookMessage.isError) }
                 }
-            }
-            VStack(spacing: 6) {
-                Button { lookName = device.name; savingLook = true } label: {
-                    Label("Save this look as a scene", systemImage: "plus").font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.plain).foregroundStyle(Color.lumaAccent)
-                if let lookMessage { InlineMessage(text: lookMessage.text, isError: lookMessage.isError) }
             }
         }
     }
 
     private func header(_ device: LightDevice) -> some View {
         HStack(spacing: 14) {
-            LightOrb(device: device, size: 64)
             VStack(alignment: .leading, spacing: 3) {
                 Button { path.append(.name) } label: {
-                    HStack(spacing: 6) {
-                        Text(device.name).font(.system(size: 22, weight: .bold)).lineLimit(2).multilineTextAlignment(.leading)
-                        Image(systemName: "pencil").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Text(device.name).tracking(-1).scaledFont(compactSpacing(24, 28), .bold).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading)
+                        Image(systemName: "pencil").scaledFont(15)
                     }
-                    .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                    .foregroundStyle(Color.ink).padding(.vertical, 6).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).foregroundStyle(.primary)
+                .buttonStyle(.plain).padding(.vertical, -6) // a full-size target around one line of text
                 .help("Rename").accessibilityLabel("\(device.name). Rename")
                 HStack(spacing: 6) {
-                    Text(device.room).lineLimit(1)
-                    Text("·")
-                    Label(device.connection.label, systemImage: device.connection.icon).labelStyle(.titleAndIcon)
-                        .foregroundStyle(device.connection == .offline ? Color.danger : .secondary)
+                    Text(device.room).foregroundStyle(Color.inkSecondary)
+                    if device.connection == .offline { Label("Offline", systemImage: "wifi.slash").foregroundStyle(Color.danger) }
                     if let status = store.controlStatus(for: deviceID) { StatusPill(text: status, tint: .lumaAccent, busy: true) }
                 }
-                .font(.system(size: 13)).foregroundStyle(.secondary).help(device.connection.help)
+                .scaledFont(14).lineLimit(1).help(device.connection.help)
             }
-            Spacer(minLength: 8)
-            Toggle("Power", isOn: Binding(get: { store.devices.first { $0.id == deviceID }?.power ?? false },
-                                          set: { value in store.perform(.power(value), ids: [deviceID]) }))
-                .toggleStyle(.switch).labelsHidden()
+            Spacer(minLength: 0)
+            Toggle("Power for \(device.name)", isOn: Binding(get: { store.devices.first { $0.id == deviceID }?.power ?? false },
+                                                            set: { value in store.perform(.power(value), ids: [deviceID]) }))
+                .labelsHidden().lumaSwitch().fixedSize()
                 .disabled(!device.supports("powerSwitch"))
                 .help("Turn \(device.name) on or off")
-                .accessibilityLabel("Power for \(device.name)")
+        }
+        .frame(minHeight: compactSpacing(72, 90))
+    }
+
+    /// Color, White, or a choice between them, depending on the light.
+    @ViewBuilder private func look(_ device: LightDevice) -> some View {
+        let color = device.supports("colorRgb"), white = device.supports("colorTemperatureK")
+        if color && white { modePicker.padding(.top, 6) }
+        if color && (mode == .color || !white) { ColorCard(store: store, device: device) }
+        if white && (mode == .white || !color) { WhiteCard(store: store, device: device) }
+    }
+
+    private var modePicker: some View {
+        HStack(spacing: 0) {
+            ForEach([Mode.color, .white], id: \.self) { option in
+                let selected = option == mode
+                Button { mode = option } label: {
+                    Text(option.rawValue).scaledFont(15, .semibold).foregroundStyle(Color.ink)
+                        .frame(maxWidth: .infinity, minHeight: compactSpacing(32, 44))
+                        .background { if selected { Capsule().fill(Color.segment).shadow(color: .black.opacity(0.08), radius: 2, y: 1).padding(3) } }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .background(Color(rgb: 0x888888).opacity(0.14), in: Capsule())
+        .accessibilityElement(children: .contain).accessibilityLabel("Light mode")
+    }
+
+    private func options(_ device: LightDevice) -> some View {
+        let progress = store.transitions.active["device:\(device.id)"].map { "\(Int(($0.progress * 100).rounded()))%" }
+        return Card(padding: 0) {
+            VStack(spacing: 0) {
+                row("Effects", icon: "wand.and.stars", hint: "Govee scenes, music, segments") { path.append(.effects) }
+                Divider().padding(.horizontal, 16)
+                row("Sleep fade & sunrise wake", icon: "moon.zzz", value: progress, hint: "Gradual dim-out or dawn warmup") { showingSleepWake = true }
+                Divider().padding(.horizontal, 16)
+                row("Name & room", icon: "tag", hint: "Rename it, move it to a room") { path.append(.name) }
+                Divider().padding(.horizontal, 16)
+                row("About this light", icon: "info.circle", value: device.connection.label, hint: "Model, connection, device ID, refresh") { path.append(.details) }
+            }
         }
     }
 
-    private func row(_ route: Route, icon: String, title: String, detail: String) -> some View {
-        Button { path.append(route) } label: {
-            HStack(spacing: 14) {
-                Image(systemName: icon).font(.system(size: 15)).foregroundStyle(.primary)
-                    .frame(width: 32, height: 32).background(Color.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(.primary)
-                    Text(detail).font(.system(size: 12)).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.tertiary)
+    private func row(_ title: String, icon: String, value: String? = nil, hint: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 13) {
+                Image(systemName: icon).scaledFont(16).frame(minWidth: 20).accessibilityHidden(true)
+                Text(title).tracking(-0.4).scaledFont(16, .medium).multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
+                if let value { Text(value).scaledFont(14).foregroundStyle(Color.inkSecondary).monospacedDigit().lineLimit(1) }
+                Image(systemName: "chevron.right").scaledFont(13, .medium).accessibilityHidden(true)
             }
-            .padding(.horizontal, 14).frame(minHeight: 60).contentShape(Rectangle())
+            .foregroundStyle(Color.ink).padding(.horizontal, 16).frame(minHeight: compactSpacing(44, 56)).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).help(hint).accessibilityHint(hint)
     }
 
     private func saveLook() {
@@ -237,7 +233,7 @@ struct DeviceSheet: View {
                         HStack(spacing: 8) {
                             Button { sendAdvanced(cap, to: device) } label: {
                                 HStack(spacing: 6) { if sending { ProgressView().controlSize(.small) }; Text("Apply") }
-                            }.buttonStyle(.borderedProminent)
+                            }.prominentButton()
                             Button("Save as Scene") { saveAdvanced(cap, device: device) }
                             Spacer()
                         }
@@ -284,7 +280,7 @@ struct DeviceSheet: View {
                     get: { device.razerCapable ?? device.supportsMultiZoneLAN },
                     set: { store.setRazerCapable($0, id: device.id) }
                 ))
-                .toggleStyle(.switch).controlSize(.small)
+                .lumaSwitch().controlSize(.small)
                 LabeledContent("Device ID") {
                     HStack(spacing: 6) {
                         Text(device.id).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
@@ -383,7 +379,7 @@ device.dreamView.map { $0 ? "On" : "Off" } ?? "Not reported"
                 Text("Starts or stops the DreamView group you set up in Govee Home, so its lights follow this backlight's camera.")
                     .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
-                    syncButton(on: true).buttonStyle(.borderedProminent)
+                    syncButton(on: true).prominentButton()
                     syncButton(on: false)
                     Spacer()
                 }.disabled(!available || sending != nil)
@@ -472,7 +468,7 @@ private struct DreamViewPartners: View {
                 HStack {
                     Label("Luma draft", systemImage: "pencil.and.list.clipboard").font(.system(size: 12, weight: .medium))
                     Text("Not sent to lights").font(.system(size: 10, weight: .semibold)).padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Color.orange.opacity(0.18), in: Capsule()).foregroundStyle(.orange)
+                        .background(Color.warning.opacity(0.12), in: Capsule()).foregroundStyle(Color.warning)
                     Spacer()
                     Text("\(draft.members.count)/\(limit.map(String.init) ?? "?") members").font(.system(size: 11)).foregroundStyle(.secondary)
                         .help(limit == nil ? "This model's member limit isn't known" : "Member limit for \(device.sku)")
@@ -483,7 +479,7 @@ private struct DreamViewPartners: View {
                 Text(DreamViewDraft.applyBlocker).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.orange.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.warning.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
         }
         .onAppear { draft = store.dreamViewDraft(for: device.id) }
     }
@@ -511,7 +507,7 @@ private struct DreamViewPartners: View {
                         .font(.system(size: 10)).foregroundStyle(.secondary)
                 }
             }
-            .disabled(index == nil && limit.map { draft.members.count >= $0 } == true)
+            .tint(Color.lumaSwitch).disabled(index == nil && limit.map { draft.members.count >= $0 } == true)
             if let index {
                 HStack(spacing: 3) {
                     ForEach(Array(DreamViewDraft.areas), id: \.self) { area in
@@ -519,7 +515,7 @@ private struct DreamViewPartners: View {
                         Button("\(area)") { setArea(area, on: !on, at: index) }
                             .buttonStyle(.plain).font(.system(size: 10, weight: .medium, design: .rounded))
                             .frame(width: 22, height: 20)
-                            .background(on ? Color.lumaAccent : Color.well, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .background(on ? Color.lumaAccentFill : Color.well, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                             .foregroundStyle(on ? Color.white : Color.primary)
                             .accessibilityLabel("Screen area \(area) for \(light.name)").accessibilityValue(on ? "On" : "Off")
                     }
@@ -541,65 +537,79 @@ private struct DreamViewPartners: View {
     }
 }
 
+/// A round color sample. The one in use has a ring and a check.
+private struct LookSample: View {
+    let colors: [Color]
+    let selected: Bool
+    var body: some View {
+        Circle().fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
+            .overlay(Circle().strokeBorder(Color.blockEdge, lineWidth: 0.7))
+            .overlay { if selected { Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(glyphColor(on: colors)) } }
+            .frame(width: 32, height: 32)
+            .padding(4)
+            .overlay { if selected { Circle().strokeBorder(Color.ink, lineWidth: 2) } }
+    }
+}
+
 private struct ColorCard: View {
     let store: HomeStore
     let device: LightDevice
     @State private var custom = Color.orange
     @State private var send: Task<Void, Never>?
+    @State private var picking = false
     private static let presets: [(name: String, rgb: Int)] = [
         ("Red", 0xFF3B30), ("Orange", 0xFF9500), ("Yellow", 0xFFD60A), ("Green", 0x34C759),
         ("Teal", 0x00C7BE), ("Blue", 0x0A84FF), ("Purple", 0xAF52DE), ("Pink", 0xFF2D95),
     ]
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 14) {
-                if device.supports("colorRgb") {
-                    HStack(spacing: 0) {
-                        ForEach(Self.presets, id: \.rgb) { preset in
-                            let selected = colorActive && device.rgb == preset.rgb
-                            Button { store.perform(.rgb(preset.rgb), ids: [device.id]) } label: {
-                                Circle().fill(RadialGradient(colors: [Color(rgb: preset.rgb).hueShifted(-14), Color(rgb: preset.rgb)], center: UnitPoint(x: 0.3, y: 0.25), startRadius: 0, endRadius: 26))
-                                    .frame(width: 32, height: 32)
-                                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.12)))
-                                    .shadow(color: Color(rgb: preset.rgb).opacity(selected ? 0.9 : 0), radius: 9)
-                                    .scaleEffect(selected ? 1.08 : 1)
-                                    .padding(3)
-                                    .overlay(Circle().strokeBorder(selected ? Color.primary : .clear, lineWidth: 2))
-                                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-                                    .animation(.spring(duration: 0.35, bounce: 0.4), value: selected)
-                            }
-                            .buttonStyle(TilePressStyle()).help(preset.name)
-                            .accessibilityLabel(preset.name).accessibilityAddTraits(selected ? .isSelected : [])
+        Card(padding: 0) {
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    ForEach(Self.presets, id: \.rgb) { preset in
+                        let selected = colorActive && device.rgb == preset.rgb
+                        Button { store.perform(.rgb(preset.rgb), ids: [device.id]) } label: {
+                            LookSample(colors: [Color(rgb: preset.rgb)], selected: selected)
+                                .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                         }
+                        .buttonStyle(PressStyle()).help(preset.name)
+                        .accessibilityLabel(preset.name).accessibilityAddTraits(selected ? .isSelected : [])
                     }
-                    Divider()
-                    // Paper 02: "Custom · Now showing". "Now showing" only once the light reports it;
-                    // while a change is unconfirmed the row shows the pending status instead.
-                    let isCustom = colorActive && !Self.presets.contains { $0.rgb == device.rgb }
-                    HStack(spacing: 12) {
-                        Circle().fill(Color(rgb: device.rgb ?? 0xFFAA66)).frame(width: 30, height: 30)
-                            .padding(3).overlay(Circle().strokeBorder(isCustom ? Color.primary : Color.primary.opacity(0.12), lineWidth: isCustom ? 2 : 1))
-                            .accessibilityHidden(true)
-                        Text("Custom").font(.body)
-                        if colorActive {
-                            Text(store.controlStatus(for: device.id) ?? "Now showing").font(.subheadline).foregroundStyle(.secondary)
-                        } else {
-                            Text("Not active").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 4)
-                        ColorPicker("Custom color", selection: Binding(get: { custom }, set: { custom = $0; choose($0) }), supportsOpacity: false).labelsHidden()
-                            .frame(minWidth: 44, minHeight: 44)
-                            .help("Choose any color")
-                    }
-                    .accessibilityElement(children: .combine)
-                } else {
-                    Text("This light doesn't support color.").font(.system(size: 13)).foregroundStyle(.secondary)
                 }
+                .padding(.horizontal, 3).padding(.top, 14)
+                #if os(macOS)
+                customRow { ColorPicker("Custom color", selection: customColor, supportsOpacity: false).labelsHidden().help("Choose any color") }
+                #else
+                Button { custom = Color(rgb: device.rgb ?? 0xFFAA66); picking = true } label: {
+                    customRow { Image(systemName: "chevron.right").scaledFont(13, .medium).foregroundStyle(Color.ink) }
+                }
+                .buttonStyle(.plain).accessibilityHint("Choose any color")
+                .sheet(isPresented: $picking) { ColorPickerSheet(color: customColor).ignoresSafeArea().presentationDetents([.medium, .large]) }
+                #endif
             }
         }
         .onAppear { custom = Color(rgb: device.rgb ?? 0xFFAA66) }
         .sensoryFeedback(.selection, trigger: device.rgb)
     }
+
+    private var customColor: Binding<Color> { Binding(get: { custom }, set: { custom = $0; choose($0) }) }
+
+    /// "Now showing" only once the light reports it; while a change is
+    /// unconfirmed the row shows the pending status instead.
+    private func customRow<Accessory: View>(@ViewBuilder accessory: () -> Accessory) -> some View {
+        let showing = colorActive && !Self.presets.contains { $0.rgb == device.rgb }
+        let any = [0xFF3B30, 0xFFD60A, 0x34C759, 0x0A84FF, 0xAF52DE].map { Color(rgb: $0) }
+        return HStack(spacing: 7) {
+            LookSample(colors: showing ? device.lookColors : any, selected: showing).accessibilityHidden(true)
+            Text("Custom").tracking(-0.4).scaledFont(16, .medium).foregroundStyle(Color.ink)
+            Spacer(minLength: 8)
+            if showing || !colorActive {
+                Text(showing ? store.controlStatus(for: device.id) ?? "Now showing" : "Not active").scaledFont(14).foregroundStyle(Color.inkSecondary)
+            }
+            accessory().padding(.leading, 6)
+        }
+        .padding(.leading, 10).padding(.trailing, 16).frame(minHeight: 62).contentShape(Rectangle())
+    }
+
     /// White mode reports a temperature; a zero or missing one means color mode.
     /// Only the person's picks reach here (not onAppear). Picker drags fire continuously; send the color it settles on.
     private func choose(_ color: Color) {
@@ -611,13 +621,38 @@ private struct ColorCard: View {
     private var colorActive: Bool { device.rgb != nil && (device.colorTemperature ?? 0) <= 0 }
 }
 
+#if os(iOS)
+/// The system color picker, opened from the whole Custom row instead of a small well.
+private struct ColorPickerSheet: UIViewControllerRepresentable {
+    @Binding var color: Color
+    @Environment(\.dismiss) private var dismiss
+
+    func makeUIViewController(context: Context) -> UIColorPickerViewController {
+        let picker = UIColorPickerViewController()
+        picker.supportsAlpha = false
+        picker.selectedColor = UIColor(color)
+        picker.delegate = context.coordinator
+        return picker
+    }
+    func updateUIViewController(_ picker: UIColorPickerViewController, context: Context) { context.coordinator.sheet = self }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UIColorPickerViewControllerDelegate {
+        var sheet: ColorPickerSheet
+        init(_ sheet: ColorPickerSheet) { self.sheet = sheet }
+        func colorPickerViewController(_ viewController: UIColorPickerViewController, didSelect color: UIColor, continuously: Bool) { sheet.color = Color(uiColor: color) }
+        func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) { sheet.dismiss() }
+    }
+}
+#endif
+
 // MARK: - White
 
-/// Kelvin slider follows `BrightnessBar`'s draft pattern: a local draft while
-/// dragging, immediate commits for non-drag edits, and a release commit only
-/// if the freshest requested value differs. A missing or zero temperature means
-/// the light is in color mode: the draft keeps its last usable value and nothing
-/// is sent until the person changes white.
+/// The temperature control follows `BrightnessBar`'s draft pattern: a local draft
+/// while dragging, immediate commits for non-drag edits, and a release commit
+/// only if the freshest requested value differs. A missing or zero temperature
+/// means the light is in color mode: the draft keeps its last usable value and
+/// nothing is sent until the person changes white.
 private struct WhiteCard: View {
     let store: HomeStore
     let device: LightDevice
@@ -640,57 +675,25 @@ private struct WhiteCard: View {
     }
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 14) {
-                SectionHeader(title: "White", detail: nil) {
-                    Text(valueText).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
+        Card(padding: 0) {
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 0) { ForEach(Self.presets, id: \.kelvin) { presetButton($0.name, $0.kelvin) } }
+                    .padding(.horizontal, 3).padding(.top, 14)
+                HStack {
+                    Text("Temperature").tracking(-0.4).scaledFont(16, .medium).foregroundStyle(Color.ink)
+                    Spacer(minLength: 8)
+                    Text(valueText).scaledFont(14).foregroundStyle(Color.inkSecondary).monospacedDigit()
                 }
-                if device.supports("colorTemperatureK") {
-                    HStack(spacing: 8) {
-                        ForEach(Self.presets, id: \.kelvin) { preset in
-                            let value = Int(clamped(Double(preset.kelvin)))
-                            let selected = activeKelvin == value
-                            Button { kelvin = Double(value); store.perform(.kelvin(value), ids: [device.id]) } label: {
-                                VStack(spacing: 2) {
-                                    Text(preset.name).font(.system(size: 14, weight: .semibold))
-                                    Text("\(value) K").font(.system(size: 12)).monospacedDigit().opacity(0.75)
-                                }
-                                .lineLimit(1).minimumScaleFactor(0.8)
-                                .foregroundStyle(selected ? Color.white : Color.primary)
-                                .frame(maxWidth: .infinity, minHeight: 52)
-                                .background(selected ? Color.lumaAccentFill : Color.well, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain).help("\(preset.name) white, \(value) K")
-                            .accessibilityLabel("\(preset.name), \(value) kelvin").accessibilityAddTraits(selected ? .isSelected : [])
-                        }
-                    }
-                    VStack(spacing: 4) {
-                        // No `step:` — it draws tick marks. Round to 50 K in the setter.
-                        Slider(value: Binding(get: { kelvin }, set: { proposed in
-                            let value = clamped((proposed / 50).rounded() * 50)
-                            kelvin = value
-                            if editing { store.streamManualKelvin(Int(value), to: device.id) }
-                            else { requestKelvin(value) }
-                        }), in: range) { isEditing in
-                            editing = isEditing
-                            if !isEditing { requestKelvin(kelvin) }
-                        }
-                        .opacity(activeKelvin == nil && !editing ? 0.55 : 1)
-                        .accessibilityLabel("White temperature for \(device.name)")
-                        .accessibilityValue(activeKelvin.map { "\($0) kelvin" } ?? "Not active, light is in color mode")
-                        LinearGradient(colors: stride(from: 0.0, through: 1.0, by: 0.25).map { kelvinColor(Int(range.lowerBound + ($0 * (range.upperBound - range.lowerBound)))) },
-                                       startPoint: .leading, endPoint: .trailing)
-                            .frame(height: 6).clipShape(Capsule()).accessibilityHidden(true)
-                        HStack {
-                            Text("Warm"); Spacer(); Text("Cool")
-                        }.font(.system(size: 11)).foregroundStyle(.tertiary)
-                    }
-                    if activeKelvin == nil {
-                        Text("The light is showing a color. Pick a preset or move the slider to switch to white.").font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                } else {
-                    Text("This light doesn't support adjustable white.").font(.system(size: 13)).foregroundStyle(.secondary)
+                .padding(.horizontal, 14).padding(.top, 18).accessibilityHidden(true)
+                #if os(macOS)
+                slider.padding(.horizontal, 14).padding(.vertical, 10)
+                #else
+                temperatureBlocks
+                #endif
+                if activeKelvin == nil {
+                    Text("The light is showing a color. Pick a preset or drag the temperature to switch to white.")
+                        .scaledFont(13).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 14)
                 }
             }
         }
@@ -699,6 +702,88 @@ private struct WhiteCard: View {
             if !editing, let value, value > 0 { kelvin = clamped(Double(value)) }
         }
     }
+
+    private func presetButton(_ name: String, _ preset: Int) -> some View {
+        let value = Int(clamped(Double(preset)))
+        let selected = activeKelvin == value
+        return Button { kelvin = Double(value); store.perform(.kelvin(value), ids: [device.id]) } label: {
+            VStack(spacing: 1) {
+                LookSample(colors: [kelvinColor(value)], selected: selected).padding(.bottom, 2)
+                Text(name).tracking(-0.3).scaledFont(15, .semibold).foregroundStyle(Color.ink)
+                Text("\(value) K").scaledFont(13).foregroundStyle(Color.inkSecondary).monospacedDigit()
+            }
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle()).help("\(name) white, \(value) K")
+        .accessibilityLabel("\(name), \(value) kelvin").accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    #if os(macOS)
+    private var slider: some View {
+        VStack(spacing: 4) {
+            // No `step:` — it draws tick marks. Round to 50 K in the setter.
+            Slider(value: Binding(get: { kelvin }, set: { proposed in
+                kelvin = rounded(proposed)
+                if editing { store.streamManualKelvin(Int(kelvin), to: device.id) } else { requestKelvin(kelvin) }
+            }), in: range) { isEditing in
+                editing = isEditing
+                if !isEditing { requestKelvin(kelvin) }
+            }
+            .opacity(activeKelvin == nil && !editing ? 0.55 : 1)
+            .accessibilityLabel("White temperature for \(device.name)")
+            .accessibilityValue(spokenValue)
+            LookStrip(colors: samples, height: 6)
+        }
+    }
+    #else
+    /// The light's whole range, warm to cool. The tall block is the current
+    /// temperature; there is none while the light shows a color.
+    private var temperatureBlocks: some View {
+        let colors = samples, ink = Color.ink, edge = Color.blockEdge
+        let shown = editing ? kelvin : activeKelvin.map { Double($0) }
+        let marked = shown.map { min(colors.count - 1, Int((clamped($0) - range.lowerBound) / (range.upperBound - range.lowerBound) * Double(colors.count))) }
+        return BlockDrag(inset: 14, enabled: true) { position in
+            editing = true
+            kelvin = rounded(range.lowerBound + position * (range.upperBound - range.lowerBound))
+            store.streamManualKelvin(Int(kelvin), to: device.id)
+        } onEnd: {
+            editing = false
+            requestKelvin(kelvin)
+        } blocks: {
+            Canvas { @Sendable context, size in
+                for (index, frame) in blockFrames(colors.count, in: size, gap: 3).enumerated() {
+                    var block = frame.insetBy(dx: 0, dy: 7)
+                    if index == marked {
+                        context.fill(Path(roundedRect: frame.insetBy(dx: -2, dy: 0), cornerRadius: 3), with: .color(ink))
+                        block = frame.insetBy(dx: 0, dy: 2)
+                    }
+                    context.fill(Path(roundedRect: block, cornerRadius: 2), with: .color(colors[index]))
+                    context.stroke(Path(roundedRect: block.insetBy(dx: 0.35, dy: 0.35), cornerRadius: 2), with: .color(edge), lineWidth: 0.7)
+                }
+            }
+            .frame(height: 44).padding(.top, 8).padding(.bottom, 14)
+        }
+        .frame(height: 66)
+        .accessibilityElement()
+        .accessibilityLabel("White temperature for \(device.name)")
+        .accessibilityValue(spokenValue)
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: kelvin = clamped(kelvin + 250)
+            case .decrement: kelvin = clamped(kelvin - 250)
+            @unknown default: return
+            }
+            requestKelvin(kelvin)
+        }
+    }
+    #endif
+
+    private var spokenValue: String { activeKelvin.map { "\($0) kelvin" } ?? "Not active, light is in color mode" }
+    private var samples: [Color] {
+        (0..<40).map { kelvinColor(Int(range.lowerBound + (Double($0) + 0.5) / 40 * (range.upperBound - range.lowerBound))) }
+    }
+    private func rounded(_ value: Double) -> Double { clamped((value / 50).rounded() * 50) }
 
     private func requestKelvin(_ value: Double) {
         guard store.devices.first(where: { $0.id == device.id })?.colorTemperature != Int(value) else { return }
@@ -802,13 +887,13 @@ struct NameRoomForm: View {
             }
             #if os(macOS)
             Button(action: save) { Text("Save").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 36) }
-                .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                .prominentButton().keyboardShortcut(.defaultAction)
                 .disabled(saveDisabled)
             #endif
         }
         #if os(iOS)
         // Paper 04: Save sits in the navigation bar on iPhone and iPad.
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).fontWeight(.semibold).disabled(saveDisabled) } }
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).fontWeight(.semibold).tint(Color.lumaAccentFill).disabled(saveDisabled) } }
         #endif
         .onAppear {
             guard let own else { return }
