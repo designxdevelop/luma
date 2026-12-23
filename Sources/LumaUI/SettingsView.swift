@@ -28,33 +28,39 @@ struct SettingsView: View {
                     SectionHeader("Connections")
                     Card {
                         VStack(alignment: .leading, spacing: 16) {
-                            settingRow(icon: "cloud", title: "Govee account", detail: store.cloudConnected ? "Connected. Lights, effects, and model features sync from your account." : "Connect to find every light on your account and unlock effects, segments, and music modes.") {
-                                StatusPill(text: store.cloudConnected ? "Connected" : "Not connected", icon: store.cloudConnected ? "checkmark.circle.fill" : "circle", tint: store.cloudConnected ? .success : .secondary)
+                            if store.demo {
+                                settingRow(icon: "cloud", title: "Demo account", detail: "Refresh to add a sample reading lamp. No API key or network connection is used.") {
+                                    Button("Refresh Cloud") { store.refreshDemoLights(local: false) }
+                                }
+                            } else {
+                                settingRow(icon: "cloud", title: "Govee account", detail: store.cloudConnected ? "Connected. Lights, effects, and model features sync from your account." : "Connect to find every light on your account and unlock effects, segments, and music modes.") {
+                                    StatusPill(text: store.cloudConnected ? "Connected" : "Not connected", icon: store.cloudConnected ? "checkmark.circle.fill" : "circle", tint: store.cloudConnected ? .success : .secondary)
+                                }
+                                HStack(spacing: 8) {
+                                    Button(store.cloudConnected ? "Change API Key…" : "Connect Account…") { connecting = true }
+                                        .buttonStyle(.borderedProminent)
+                                    if store.cloudConnected { Button("Disconnect…", role: .destructive) { confirmingDisconnect = true } }
+                                }.padding(.leading, 40)
                             }
-                            HStack(spacing: 8) {
-                                Button(store.cloudConnected ? "Change API Key…" : "Connect Account…") { connecting = true }
-                                    .buttonStyle(.borderedProminent)
-                                if store.cloudConnected { Button("Disconnect…", role: .destructive) { confirmingDisconnect = true } }
-                            }.padding(.leading, 40)
                             Divider()
-                            settingRow(icon: "wifi", title: "Local network", detail: "Faster, private control for lights with LAN Control turned on in the Govee Home app (Light › Settings › LAN Control). This \(PlatformCopy.device) must be on the same Wi-Fi.") {
-                                StatusPill(text: "\(store.devices.filter { $0.ip != nil }.count) local", icon: "wifi", tint: .secondary)
+                            settingRow(icon: "wifi", title: "Local network", detail: store.demo ? "Simulate a Wi-Fi scan to find a sample window lamp." : "Faster, private control for lights with LAN Control turned on in the Govee Home app (Light › Settings › LAN Control). This \(PlatformCopy.device) must be on the same Wi-Fi.") {
+                                StatusPill(text: store.demo ? (store.devices.contains { $0.id == "demo-lan" } ? "1 sample" : "Demo") : "\(store.devices.filter { $0.ip != nil }.count) local", icon: "wifi", tint: .secondary)
                             }
                             HStack(spacing: 8) {
-                                Button(store.scanning ? "Looking for Lights…" : "Find Lights on Wi-Fi") { store.discover() }.disabled(store.scanning || store.demo)
+                                Button(store.scanning ? "Looking for Lights…" : "Find Lights on Wi-Fi") { store.discover() }.disabled(store.scanning)
                                 Link("LAN setup guide", destination: URL(string: "https://app-h5.govee.com/user-manual/wlan-guide")!).font(.system(size: 12)).tint(Color.lumaAccent)
                             }.padding(.leading, 40)
                             Divider()
-                            settingRow(icon: "house", title: "Govee Home sign-in", detail: "Optional, read-only. Brings in rooms and shows your DreamView groups and automations, with a preview first. Uses Govee Home's private sign-in, which Govee can change at any time.") {
-                                StatusPill(text: store.accountSignedIn ? "Signed in" : "Not signed in", icon: store.accountSignedIn ? "checkmark.circle.fill" : "circle", tint: store.accountSignedIn ? .success : .secondary)
+                            settingRow(icon: "house", title: "Govee Home sign-in", detail: store.demo ? "Preview rooms, a DreamView group and an automation from a sample account." : "Optional, read-only. Brings in rooms and shows your DreamView groups and automations, with a preview first. Uses Govee Home's private sign-in, which Govee can change at any time.") {
+                                StatusPill(text: store.demo ? "Demo" : store.accountSignedIn ? "Signed in" : "Not signed in", icon: store.accountSignedIn ? "checkmark.circle.fill" : "circle", tint: store.accountSignedIn ? .success : .secondary)
                             }
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(spacing: 8) {
-                                    if store.accountSignedIn {
+                                    if store.demo || store.accountSignedIn {
                                         Button { importFromAccount() } label: {
                                             HStack(spacing: 6) { if importingAccount { ProgressView().controlSize(.small) }; Text("Import from Govee Home") }
                                         }.buttonStyle(.borderedProminent).disabled(importingAccount)
-                                        Button("Sign Out") { store.signOutOfGoveeHome() }
+                                        if !store.demo { Button("Sign Out") { store.signOutOfGoveeHome() } }
                                     } else {
                                         Button("Sign In to Govee Home…") { signingIn = true }.disabled(store.demo)
                                     }

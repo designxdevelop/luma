@@ -3,7 +3,7 @@ import LumaCore
 
 @MainActor protocol CloudSyncExchanging {
     func accountID() async throws -> String
-    func exchange(_ pending: [SyncMutation]) async throws -> [SyncMutation]
+    func exchange(_ pending: [SyncMutation], expectedAccount: String) async throws -> [SyncMutation]
 }
 extension CloudSyncTransport: CloudSyncExchanging {}
 
@@ -72,7 +72,8 @@ extension CloudSyncTransport: CloudSyncExchanging {}
                     state = try JSONDecoder().decode(State.self, from: Data(contentsOf: file))
                 } else {
                     // Fetch first: a newly installed device must not overwrite an existing cloud home.
-                    let remote = try await transport.exchange([])
+                    let remote = try await transport.exchange([], expectedAccount: account)
+                    guard !Task.isCancelled, try await transport.accountID() == account else { return }
                     var ledger = SyncLedger(account: account)
                     ledger.merge(remote, account: account)
                     state = State(ledger: ledger, baseline: [:])
@@ -89,7 +90,7 @@ extension CloudSyncTransport: CloudSyncExchanging {}
             }
             try capture(); try save()
             let pending = Array(state!.ledger.outbox.values)
-            let remote = try await transport.exchange(pending)
+            let remote = try await transport.exchange(pending, expectedAccount: account)
             guard !Task.isCancelled, try await transport.accountID() == account else { return }
             // Capture edits made while the network request was in flight before merging.
             try capture()
