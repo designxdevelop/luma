@@ -147,7 +147,7 @@ struct LightsView: View {
 
     private var searchButton: some View {
         Button { if searching { closeSearch() } else { find() } } label: {
-            Image(systemName: searching ? "xmark" : "magnifyingglass").scaledFont(18, .medium).foregroundStyle(Color.ink)
+            Image(systemName: searching ? "xmark" : "magnifyingglass").scaledFont(17, .medium).foregroundStyle(Color.ink)
                 .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -266,7 +266,7 @@ struct LightsView: View {
         return Button { mode = tab; if tab == .plan { closeSearch() } } label: {
             Text(title).tracking(selected ? -0.9 : -0.5).scaledFont(selected ? 24 : 20, selected ? .bold : .medium)
                 .foregroundStyle(selected ? Color.ink : Color.inkSecondary)
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                 .overlay(alignment: .bottom) { Rectangle().fill(selected ? Color.lumaAccent : Color.clear).frame(height: 3) }
                 .contentShape(Rectangle())
         }
@@ -278,17 +278,17 @@ struct LightsView: View {
         let lights = lights.filter { DeviceReadings.isLight(type: $0.deviceType) } // room actions never switch appliances
         let ids = lights.filter { $0.supports("powerSwitch") }.map(\.id)
         let on = lights.filter { $0.power == true }.count
-        let title = Text(name).tracking(-0.55).scaledFont(19, .bold).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-        let count = Text("\(on) of \(lights.count) on").scaledFont(13).foregroundStyle(Color.inkSecondary).monospacedDigit()
+        let title = Text(name).scaledFont(19, .bold).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+        let count = Text("\(on) of \(lights.count) on").scaledFont(13, .medium).foregroundStyle(Color.inkSecondary)
         return HStack(spacing: 4) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) { title; count }.lineLimit(1)
-                VStack(alignment: .leading, spacing: 0) { title; count }
+                VStack(alignment: .leading, spacing: 0) { title; count }.padding(.vertical, 6)
             }
             Spacer(minLength: 4)
             roomMenu(name, lights: lights, ids: ids)
             Toggle("All lights in \(name)", isOn: Binding(get: { on > 0 }, set: { value in store.perform(.power(value), ids: ids) }))
-                .labelsHidden().lumaSwitch().fixedSize()
+                .labelsHidden().lumaSwitch().fixedSize().padding(.trailing, compactSpacing(0, 2)) // iOS draws it 2 pt past its frame
                 .disabled(ids.isEmpty)
         }
         .frame(minHeight: 44)
@@ -407,14 +407,14 @@ private struct ScenePoster: View {
             SceneArt(scene, poster: true).frame(height: height)
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(scene.name).tracking(-0.4).scaledFont(17, .semibold)
-                        Text(running ? "Running · \(PlatformCopy.tapVerb.lowercased()) to stop" : "^[\(Set(scene.steps.map(\.deviceID)).count) light](inflect: true)").scaledFont(13)
+                        Text(scene.name).scaledFont(17, .bold)
+                        Text(running ? "Running · \(PlatformCopy.tapVerb.lowercased()) to stop" : "^[\(Set(scene.steps.map(\.deviceID)).count) light](inflect: true)").scaledFont(13, .medium)
                     }
                     .lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(.white)
                     .padding(.horizontal, 12).padding(.bottom, 9)
                 }
                 .overlay(alignment: .topTrailing) {
-                    Image(systemName: running ? "stop.fill" : "play.fill").font(.system(size: 12)).foregroundStyle(Color(rgb: 0x242229))
+                    Image(systemName: running ? "stop.fill" : "play.fill").font(.system(size: 9)).foregroundStyle(Color(rgb: 0x242229)).offset(x: running ? 0 : 1)
                         .frame(width: 28, height: 28).background(Color(rgb: 0xFFFEF1).opacity(0.92), in: Circle()).padding(10)
                 }
                 .clipShape(shape)
@@ -459,7 +459,7 @@ private struct LightRow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Image(systemName: device.symbol).scaledFont(17).foregroundStyle(device.isLit ? Color.ink : Color.inkSecondary)
+            Image(systemName: device.symbol).scaledFont(16).foregroundStyle(device.isLit ? Color.ink : Color.inkSecondary)
                 .frame(minWidth: 51).allowsHitTesting(false).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 7) {
                 titleLine
@@ -467,7 +467,7 @@ private struct LightRow: View {
             }
             .padding(.vertical, 9)
             Button(action: open) {
-                Image(systemName: "chevron.right").scaledFont(13, .semibold).foregroundStyle(Color.inkSecondary)
+                Image(systemName: "chevron.right").scaledFont(11, .semibold).foregroundStyle(Color.inkSecondary)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -511,7 +511,7 @@ private struct LightRow: View {
         }
     }
     private var name: some View {
-        Text(device.name).tracking(-0.4).scaledFont(16, .semibold).foregroundStyle(device.isLit ? Color.ink : Color.inkSecondary)
+        Text(device.name).scaledFont(16, .semibold).foregroundStyle(device.isLit ? Color.ink : Color.inkSecondary)
             .allowsHitTesting(false).accessibilityHidden(true)
     }
     private var state: some View {
@@ -519,7 +519,7 @@ private struct LightRow: View {
             if device.online == false && pending == nil { Image(systemName: "wifi.slash").foregroundStyle(Color.danger) }
             Text(stateText).monospacedDigit().foregroundStyle(Color.inkSecondary)
         }
-        .scaledFont(14).lineLimit(1).fixedSize()
+        .scaledFont(14, .medium).lineLimit(1).fixedSize()
         .allowsHitTesting(false).accessibilityHidden(true)
     }
     private var nameButton: some View {

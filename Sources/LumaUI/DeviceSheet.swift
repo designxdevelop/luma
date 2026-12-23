@@ -18,6 +18,7 @@ struct DeviceSheet: View {
     @State private var lookName = ""
     @State private var lookMessage: (text: String, isError: Bool)?
     @State private var showingSleepWake = false
+    @ScaledMetric(relativeTo: .footnote) private var iconWidth: CGFloat = 22
 
     private enum Mode: String { case color = "Color", white = "White" }
     enum Route: Hashable { case effects, name, details }
@@ -98,7 +99,7 @@ struct DeviceSheet: View {
                 options(device).padding(.top, 6)
                 VStack(spacing: 6) {
                     Button { lookName = device.name; savingLook = true } label: {
-                        Label("Save this look as a scene", systemImage: "plus").tracking(-0.4).scaledFont(16, .semibold).frame(minHeight: compactSpacing(36, 51))
+                        Label("Save this look as a scene", systemImage: "plus").scaledFont(16, .semibold).lineLimit(2).padding(.vertical, 6).frame(minHeight: compactSpacing(36, 51))
                     }
                     .buttonStyle(SlabButtonStyle(tint: .lumaAccent, wide: true))
                     if let lookMessage { InlineMessage(text: lookMessage.text, isError: lookMessage.isError) }
@@ -112,8 +113,8 @@ struct DeviceSheet: View {
             VStack(alignment: .leading, spacing: 3) {
                 Button { path.append(.name) } label: {
                     HStack(spacing: 8) {
-                        Text(device.name).tracking(-1).scaledFont(compactSpacing(24, 28), .bold).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading)
-                        Image(systemName: "pencil").scaledFont(15)
+                        Text(device.name).tracking(compactSpacing(-1, -1.3)).scaledFont(compactSpacing(24, 28), .bold).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading)
+                        Image(systemName: "pencil").scaledFont(13)
                     }
                     .foregroundStyle(Color.ink).padding(.vertical, 6).contentShape(Rectangle())
                 }
@@ -124,16 +125,16 @@ struct DeviceSheet: View {
                     if device.connection == .offline { Label("Offline", systemImage: "wifi.slash").foregroundStyle(Color.danger) }
                     if let status = store.controlStatus(for: deviceID) { StatusPill(text: status, tint: .lumaAccent, busy: true) }
                 }
-                .scaledFont(14).lineLimit(1).help(device.connection.help)
+                .scaledFont(14, .medium).lineLimit(1).help(device.connection.help)
             }
             Spacer(minLength: 0)
             Toggle("Power for \(device.name)", isOn: Binding(get: { store.devices.first { $0.id == deviceID }?.power ?? false },
                                                             set: { value in store.perform(.power(value), ids: [deviceID]) }))
-                .labelsHidden().lumaSwitch().fixedSize()
+                .labelsHidden().lumaSwitch().fixedSize().padding(.trailing, compactSpacing(0, 2)) // iOS draws it 2 pt past its frame
                 .disabled(!device.supports("powerSwitch"))
                 .help("Turn \(device.name) on or off")
         }
-        .frame(minHeight: compactSpacing(72, 90))
+        .padding(.vertical, 8).frame(minHeight: compactSpacing(72, 90))
     }
 
     /// Color, White, or a choice between them, depending on the light.
@@ -179,14 +180,12 @@ struct DeviceSheet: View {
 
     private func row(_ title: String, icon: String, value: String? = nil, hint: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 13) {
-                Image(systemName: icon).scaledFont(16).frame(minWidth: 20).accessibilityHidden(true)
-                Text(title).tracking(-0.4).scaledFont(16, .medium).multilineTextAlignment(.leading)
-                Spacer(minLength: 4)
-                if let value { Text(value).scaledFont(14).foregroundStyle(Color.inkSecondary).monospacedDigit().lineLimit(1) }
-                Image(systemName: "chevron.right").scaledFont(13, .medium).accessibilityHidden(true)
+            HStack(spacing: 11) {
+                Image(systemName: icon).scaledFont(14).frame(minWidth: iconWidth).accessibilityHidden(true)
+                RowText(title: title, value: value)
+                Image(systemName: "chevron.right").scaledFont(10, .semibold).accessibilityHidden(true)
             }
-            .foregroundStyle(Color.ink).padding(.horizontal, 16).frame(minHeight: compactSpacing(44, 56)).contentShape(Rectangle())
+            .foregroundStyle(Color.ink).padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: compactSpacing(44, 56)).contentShape(Rectangle())
         }
         .buttonStyle(.plain).help(hint).accessibilityHint(hint)
     }
@@ -288,7 +287,7 @@ struct DeviceSheet: View {
                             .buttonStyle(.borderless).help("Copy device ID").accessibilityLabel("Copy device ID")
                     }
                 }
-            }.font(.system(size: 13))
+            }.font(.system(size: 13)).foregroundStyle(Color.ink, Color.inkSecondary)
         }
         HStack {
             Button {
@@ -537,6 +536,20 @@ private struct DreamViewPartners: View {
     }
 }
 
+/// A row's title with its value at the end, or below it when large text leaves no room.
+private struct RowText: View {
+    let title: String
+    var value: String?
+    var body: some View {
+        let title = Text(title).scaledFont(16, .medium).foregroundStyle(Color.ink)
+        let value = value.map { Text($0).monospacedDigit().scaledFont(14, .medium).foregroundStyle(Color.inkSecondary) }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { title; Spacer(minLength: 0); value }.lineLimit(1)
+            VStack(alignment: .leading, spacing: 1) { title; value }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 /// A round color sample. The one in use has a ring and a check.
 private struct LookSample: View {
     let colors: [Color]
@@ -544,7 +557,7 @@ private struct LookSample: View {
     var body: some View {
         Circle().fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
             .overlay(Circle().strokeBorder(Color.blockEdge, lineWidth: 0.7))
-            .overlay { if selected { Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(glyphColor(on: colors)) } }
+            .overlay { if selected { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(glyphColor(on: colors)) } }
             .frame(width: 32, height: 32)
             .padding(4)
             .overlay { if selected { Circle().strokeBorder(Color.ink, lineWidth: 2) } }
@@ -580,7 +593,7 @@ private struct ColorCard: View {
                 customRow { ColorPicker("Custom color", selection: customColor, supportsOpacity: false).labelsHidden().help("Choose any color") }
                 #else
                 Button { custom = Color(rgb: device.rgb ?? 0xFFAA66); picking = true } label: {
-                    customRow { Image(systemName: "chevron.right").scaledFont(13, .medium).foregroundStyle(Color.ink) }
+                    customRow { Image(systemName: "chevron.right").scaledFont(10, .semibold).foregroundStyle(Color.ink) }
                 }
                 .buttonStyle(.plain).accessibilityHint("Choose any color")
                 .sheet(isPresented: $picking) { ColorPickerSheet(color: customColor).ignoresSafeArea().presentationDetents([.medium, .large]) }
@@ -598,16 +611,13 @@ private struct ColorCard: View {
     private func customRow<Accessory: View>(@ViewBuilder accessory: () -> Accessory) -> some View {
         let showing = colorActive && !Self.presets.contains { $0.rgb == device.rgb }
         let any = [0xFF3B30, 0xFFD60A, 0x34C759, 0x0A84FF, 0xAF52DE].map { Color(rgb: $0) }
+        let status = !colorActive ? "Not active" : !showing ? nil : store.controlStatus(for: device.id) ?? (device.isLit ? "Now showing" : nil)
         return HStack(spacing: 7) {
             LookSample(colors: showing ? device.lookColors : any, selected: showing).accessibilityHidden(true)
-            Text("Custom").tracking(-0.4).scaledFont(16, .medium).foregroundStyle(Color.ink)
-            Spacer(minLength: 8)
-            if showing || !colorActive {
-                Text(showing ? store.controlStatus(for: device.id) ?? "Now showing" : "Not active").scaledFont(14).foregroundStyle(Color.inkSecondary)
-            }
+            RowText(title: "Custom", value: status)
             accessory().padding(.leading, 6)
         }
-        .padding(.leading, 10).padding(.trailing, 16).frame(minHeight: 62).contentShape(Rectangle())
+        .padding(.leading, 10).padding(.trailing, 16).padding(.vertical, 8).frame(minHeight: 62).contentShape(Rectangle())
     }
 
     /// White mode reports a temperature; a zero or missing one means color mode.
@@ -680,9 +690,9 @@ private struct WhiteCard: View {
                 HStack(alignment: .top, spacing: 0) { ForEach(Self.presets, id: \.kelvin) { presetButton($0.name, $0.kelvin) } }
                     .padding(.horizontal, 3).padding(.top, 14)
                 HStack {
-                    Text("Temperature").tracking(-0.4).scaledFont(16, .medium).foregroundStyle(Color.ink)
+                    Text("Temperature").scaledFont(16, .medium).foregroundStyle(Color.ink)
                     Spacer(minLength: 8)
-                    Text(valueText).scaledFont(14).foregroundStyle(Color.inkSecondary).monospacedDigit()
+                    Text(valueText).scaledFont(14, .medium).foregroundStyle(Color.inkSecondary).monospacedDigit()
                 }
                 .padding(.horizontal, 14).padding(.top, 18).accessibilityHidden(true)
                 #if os(macOS)
@@ -709,8 +719,8 @@ private struct WhiteCard: View {
         return Button { kelvin = Double(value); store.perform(.kelvin(value), ids: [device.id]) } label: {
             VStack(spacing: 1) {
                 LookSample(colors: [kelvinColor(value)], selected: selected).padding(.bottom, 2)
-                Text(name).tracking(-0.3).scaledFont(15, .semibold).foregroundStyle(Color.ink)
-                Text("\(value) K").scaledFont(13).foregroundStyle(Color.inkSecondary).monospacedDigit()
+                Text(name).scaledFont(15, .semibold).foregroundStyle(Color.ink)
+                Text(verbatim: "\(value) K").scaledFont(13, .medium).foregroundStyle(Color.inkSecondary).monospacedDigit()
             }
             .lineLimit(1).minimumScaleFactor(0.7)
             .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())

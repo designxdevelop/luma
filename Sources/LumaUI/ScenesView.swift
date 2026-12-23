@@ -149,8 +149,8 @@ struct ScenesView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 4) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Govee scenes").tracking(-0.65).scaledFont(compactSpacing(16, 20), .bold).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-                    Text(goveeScenesDetail).scaledFont(compactSpacing(13, 14)).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
+                    Text("Govee scenes").tracking(-0.2).scaledFont(compactSpacing(16, 20), .bold).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                    Text(goveeScenesDetail).scaledFont(compactSpacing(13, 14), .medium).foregroundStyle(Color.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 if store.loadedSceneCount > 0 {
@@ -186,7 +186,7 @@ struct ScenesView: View {
         VStack(alignment: .leading, spacing: 0) {
             SceneArt(landscape: .dunes).frame(height: 151)
             VStack(alignment: .leading, spacing: 5) {
-                Text("No scenes yet").tracking(-0.65).scaledFont(20, .bold).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                Text("No scenes yet").tracking(-0.2).scaledFont(20, .bold).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
                 Text(store.devices.isEmpty
                      ? "Connect your lights first, then save them the way you like them as a scene."
                      : "Set your lights the way you like them, then save it as a scene. You can run it later with one click, a schedule, or a webhook.")
@@ -233,8 +233,8 @@ struct ScenesView: View {
         var summary = "\(lights) \(lights == 1 ? "light" : "lights") · \(scene.steps.count) \(scene.steps.count == 1 ? "step" : "steps")"
         if total > 0 { summary += " · \(formatSeconds(total))" }
         return VStack(alignment: .leading, spacing: 3) {
-            Text(scene.name).tracking(-0.65).scaledFont(20, .bold).foregroundStyle(Color.ink).lineLimit(2)
-            Text(running ? "Running…" : summary).scaledFont(14, running ? .semibold : .regular).foregroundStyle(running ? Color.lumaAccent : Color.inkSecondary).lineLimit(2)
+            Text(scene.name).tracking(-0.2).scaledFont(20, .bold).foregroundStyle(Color.ink).lineLimit(2)
+            Text(running ? "Running…" : summary).scaledFont(14, running ? .semibold : .medium).foregroundStyle(running ? Color.lumaAccent : Color.inkSecondary).lineLimit(2)
         }
         .fixedSize(horizontal: false, vertical: true)
     }

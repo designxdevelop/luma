@@ -349,10 +349,10 @@ struct PageHeader<Actions: View>: View {
     private var titles: some View {
         VStack(alignment: .leading, spacing: 3) {
             // A single word can't wrap, so it shrinks to fit instead of breaking.
-            Text(title).tracking(compactSpacing(-0.8, -1.65)).scaledFont(compactSpacing(28, 38), .bold).foregroundStyle(Color.ink)
+            Text(title).tracking(compactSpacing(-0.8, -1.9)).scaledFont(compactSpacing(28, 38), .bold).foregroundStyle(Color.ink)
                 .lineLimit(title.contains(" ") ? nil : 1).minimumScaleFactor(0.5).accessibilityAddTraits(.isHeader)
             if let subtitle {
-                Text(subtitle).scaledFont(compactSpacing(13, 14)).foregroundStyle(Color.inkSecondary).monospacedDigit()
+                Text(subtitle).scaledFont(compactSpacing(13, 14), .medium).foregroundStyle(Color.inkSecondary).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -375,7 +375,7 @@ struct SectionHeader<Accessory: View>: View {
     @ViewBuilder var accessory: Accessory
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(title).tracking(compactSpacing(-0.2, -0.4)).scaledFont(compactSpacing(15, 17), .bold).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+            Text(title).tracking(compactSpacing(-0.2, 0)).scaledFont(compactSpacing(15, 17), .bold).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
             if let detail { Text(detail).scaledFont(compactSpacing(12, 13)).foregroundStyle(Color.inkSecondary).monospacedDigit() }
             Spacer(minLength: 8)
             accessory
@@ -436,7 +436,7 @@ struct EmptyState<Actions: View>: View {
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: icon).font(.system(size: 28)).foregroundStyle(Color.lumaAccent).frame(height: 36).accessibilityHidden(true)
-            Text(title).tracking(-0.4).scaledFont(compactSpacing(16, 19), .bold).foregroundStyle(Color.ink).multilineTextAlignment(.center)
+            Text(title).scaledFont(compactSpacing(16, 19), .bold).foregroundStyle(Color.ink).multilineTextAlignment(.center)
             Text(message).scaledFont(compactSpacing(13, 14)).foregroundStyle(Color.inkSecondary).multilineTextAlignment(.center).frame(maxWidth: 420).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) { actions }.padding(.top, 6)
         }.frame(maxWidth: .infinity).padding(.vertical, 36).padding(.horizontal, 20)
@@ -499,16 +499,16 @@ struct BrightnessBar: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: "sun.max.fill").scaledFont(18)
-                Text("Brightness").tracking(-0.4).scaledFont(17, .semibold)
+                Image(systemName: "sun.max.fill").scaledFont(15)
+                Text("Brightness").scaledFont(17, .semibold)
                 Spacer(minLength: 8)
                 if device.online == false {
                     Label("Offline", systemImage: "wifi.slash").scaledFont(17, .semibold)
                 } else {
-                    Text(device.brightness == nil && draft == nil ? "—" : "\(value)%").tracking(-1).scaledFont(30, .bold).monospacedDigit()
+                    Text(device.brightness == nil && draft == nil ? "—" : "\(value)%").tracking(-2).scaledFont(30, .black).monospacedDigit()
                 }
             }
-            .lineLimit(1).minimumScaleFactor(0.6)
+            .lineLimit(1).minimumScaleFactor(0.4)
             .foregroundStyle(.white).frame(minHeight: 36)
             .padding(.horizontal, 16).padding(.top, 15)
             BlockDrag(enabled: enabled) { position in
@@ -590,7 +590,7 @@ struct StatusCard<Actions: View>: View {
                     }
                     .frame(minWidth: 22).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(title).tracking(-0.3).scaledFont(15, .semibold).foregroundStyle(Color.ink)
+                        Text(title).scaledFont(15, .semibold).foregroundStyle(Color.ink)
                         if let detail { Text(detail).scaledFont(13).foregroundStyle(Color.inkSecondary).monospacedDigit() }
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -598,7 +598,7 @@ struct StatusCard<Actions: View>: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.vertical, stacked ? 4 : 0)
-                HStack(spacing: 5) { actions }
+                HStack(spacing: 5) { actions }.padding(.leading, stacked ? -6 : 0)
             }
             if let meter { meter.padding(.trailing, 6).padding(.bottom, 6) }
         }
@@ -620,7 +620,7 @@ struct SlabButtonStyle: ButtonStyle {
     var inset: CGFloat = 14
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        configuration.label.imageScale(.small)
             .lineLimit(1).minimumScaleFactor(0.7)
             .scaledFont(compactSpacing(13, 15), .semibold).foregroundStyle(tint)
             .padding(.horizontal, inset)
