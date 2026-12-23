@@ -532,10 +532,10 @@ private struct LightRow: View {
         .help("Give this light a name only Luma uses").accessibilityLabel("Name \(device.name)")
     }
 
-    /// Outlines instead of blocks: the light is offline or hasn't reported.
+    /// A dashed line instead of blocks: the light is offline or hasn't reported.
     private var meter: some View {
         let level = device.isLit ? Double(device.brightness ?? 100) / 100 : 0
-        return BlockMeter(colors: device.lookColors, fraction: level, hollow: device.online == false || device.power == nil)
+        return BlockMeter(colors: device.lookColors, fraction: level, unknown: device.online == false || device.power == nil)
             .opacity(pending == nil ? 1 : 0.45)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: level)
             .animation(.easeOut(duration: 0.2), value: pending)

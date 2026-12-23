@@ -215,19 +215,19 @@ nonisolated func blockFrames(_ count: Int, in size: CGSize, gap: CGFloat) -> [CG
 }
 
 /// A light's level as 36 blocks. Lit blocks carry its colors in strip order;
-/// outlines instead of blocks mean the light hasn't reported.
+/// a dashed line instead of blocks means the light hasn't reported.
 struct BlockMeter: View, Animatable {
     private static let count = 36
     private let colors: [Color]
     private let fraction: Double
-    private let hollow: Bool
+    private let unknown: Bool
     /// Follows `fraction` in an animation, so blocks light one after another.
     private var shown: Double
 
-    init(colors: [Color], fraction: Double, hollow: Bool = false) {
+    init(colors: [Color], fraction: Double, unknown: Bool = false) {
         self.colors = colors.isEmpty ? [.track] : colors
         self.fraction = fraction
-        self.hollow = hollow
+        self.unknown = unknown
         shown = fraction
     }
 
@@ -242,18 +242,17 @@ struct BlockMeter: View, Animatable {
 
     var body: some View {
         let count = Self.count, lit = blocks(at: shown), span = max(lit, blocks(at: fraction), 1)
-        let colors = colors, hollow = hollow
-        let track = Color.track, edge = Color.blockEdge, outline = Color.inkSecondary.opacity(0.55)
+        let colors = colors, unknown = unknown
+        let track = Color.track, edge = Color.blockEdge, dash = Color.inkSecondary.opacity(0.55)
         // @Sendable: SwiftUI may draw off the main thread during an animation.
         Canvas { @Sendable context, size in
             for (index, frame) in blockFrames(count, in: size, gap: 2).enumerated() {
                 let block = Path(roundedRect: frame, cornerRadius: 1)
-                let border = Path(roundedRect: frame.insetBy(dx: 0.35, dy: 0.35), cornerRadius: 1)
                 if index < lit {
                     context.fill(block, with: .color(colors[index * colors.count / span]))
-                    context.stroke(border, with: .color(edge), lineWidth: 0.7)
-                } else if hollow {
-                    context.stroke(border, with: .color(outline), lineWidth: 0.7)
+                    context.stroke(Path(roundedRect: frame.insetBy(dx: 0.35, dy: 0.35), cornerRadius: 1), with: .color(edge), lineWidth: 0.7)
+                } else if unknown {
+                    context.fill(Path(frame.insetBy(dx: 0, dy: 3)), with: .color(dash)) // not outlines: white light looks like that
                 } else {
                     context.fill(block, with: .color(track))
                 }
