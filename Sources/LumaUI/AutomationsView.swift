@@ -77,7 +77,7 @@ struct AutomationsView: View {
                 }
                 HStack(spacing: 12) {
                     Button("Add Schedule", systemImage: "plus") { addSchedule() }
-                        .buttonStyle(.borderedProminent)
+                        .prominentButton()
                         .disabled(selectedScene == nil || weekdays.isEmpty)
                     if selectedScene == nil { Text("Choose a scene to schedule.").font(.system(size: 12)).foregroundStyle(.secondary) }
                     else if weekdays.isEmpty { Text("Pick at least one day.").font(.system(size: 12)).foregroundStyle(.secondary) }
@@ -99,7 +99,7 @@ struct AutomationsView: View {
                     get: { store.home.schedules.first { $0.id == schedule.id }?.enabled ?? false },
                     set: { value in
                         if let i = store.home.schedules.firstIndex(where: { $0.id == schedule.id }) { store.home.schedules[i].enabled = value; store.persist() }
-                    })).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    })).labelsHidden().lumaSwitch().controlSize(.small)
                 VStack(alignment: .leading, spacing: 3) {
                     if let scene {
                         Label(scene.name, systemImage: scene.symbol).font(.system(size: 14, weight: .medium)).lineLimit(1)
@@ -261,7 +261,7 @@ struct AutomationsView: View {
             if store.webhookRunning {
                 Button("Stop Server", systemImage: "stop.fill") { store.stopWebhooks() }.buttonStyle(.bordered)
             } else {
-                Button("Start Server", systemImage: "play.fill") { store.startWebhooks() }.buttonStyle(.borderedProminent)
+                Button("Start Server", systemImage: "play.fill") { store.startWebhooks() }.prominentButton()
             }
         }
     }
@@ -328,7 +328,7 @@ struct AutomationsView: View {
                     .onChange(of: store.home.webhookPort) { store.persist() }
                 if store.webhookRunning { Text("Stop the server to change settings.").font(.system(size: 12)).foregroundStyle(.secondary) }
             }
-            Toggle("Allow devices on my local network", isOn: $store.home.allowLAN)
+            Toggle("Allow devices on my local network", isOn: $store.home.allowLAN).tint(Color.lumaSwitch)
                 .disabled(store.webhookRunning)
                 .onChange(of: store.home.allowLAN) { store.persist() }
             if store.home.allowLAN {

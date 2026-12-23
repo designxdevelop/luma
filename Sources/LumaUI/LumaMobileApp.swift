@@ -18,7 +18,7 @@ public struct LumaMobileApp: App {
     }
     public var body: some Scene {
         WindowGroup {
-            RootView(store: store, navigation: navigation).tint(.lumaAccentFill)
+            RootView(store: store, navigation: navigation).tint(.lumaAccent)
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
                         store.refreshICloud()

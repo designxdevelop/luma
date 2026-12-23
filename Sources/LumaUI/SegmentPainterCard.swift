@@ -85,7 +85,7 @@ struct SegmentPainterCard: View {
                     HStack(spacing: 8) {
                         Button { apply(schema) } label: {
                             HStack(spacing: 6) { if sending { ProgressView().controlSize(.small) }; Text("Apply to Light") }
-                        }.buttonStyle(.borderedProminent).disabled(painted(schema).isEmpty || sending)
+                        }.prominentButton().disabled(painted(schema).isEmpty || sending)
                         Button("Save as Scene") { save(schema) }.disabled(painted(schema).isEmpty)
                         Button("Clear") { paint[schema.instance] = [:]; selected = [] }.disabled(painted(schema).isEmpty)
                         Spacer()

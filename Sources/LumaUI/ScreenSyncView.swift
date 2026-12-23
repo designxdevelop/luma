@@ -48,11 +48,11 @@ struct ScreenSyncView: View {
         switch sync.phase {
         case .idle where sync.source == nil:
             cameraMenu
-            Button(audio ? Copy.chooseAudio : store.demo ? "Use Sample Video" : Copy.choose) { sync.chooseSource() }.buttonStyle(.borderedProminent)
+            Button(audio ? Copy.chooseAudio : store.demo ? "Use Sample Video" : Copy.choose) { sync.chooseSource() }.prominentButton()
         case .idle:
             cameraMenu
             Button("Change…") { sync.chooseSource() }
-            Button("Start") { Task { await sync.start() } }.buttonStyle(.borderedProminent)
+            Button("Start") { Task { await sync.start() } }.prominentButton()
         case .starting:
             Button("Starting…") {}.disabled(true)
             Button("Stop") { sync.stop() }
@@ -61,7 +61,7 @@ struct ScreenSyncView: View {
             Button("Stop") { sync.stop() }
         case .paused:
             Button("Stop") { sync.stop() }
-            Button("Resume") { Task { await sync.start() } }.buttonStyle(.borderedProminent)
+            Button("Resume") { Task { await sync.start() } }.prominentButton()
         }
     }
 
@@ -277,7 +277,7 @@ struct ScreenSyncView: View {
                 }
                 if region != nil && (device.razerCapable == true || device.supportsMultiZoneLAN) {
                     Toggle("Per-LED", isOn: Binding(get: { sync.multiZoneIDs.contains(device.id) }, set: { sync.setMultiZone($0, for: device.id) }))
-                        .toggleStyle(.button).controlSize(.small)
+                        .toggleStyle(.button).tint(Color.lumaAccentFill).controlSize(.small)
                         .accessibilityLabel("Per-LED Razer strip sync for \(device.name)")
                 }
                 Toggle(isOn: Binding(get: { region != nil }, set: { sync.setIncluded($0, for: device.id) })) {
@@ -285,7 +285,7 @@ struct ScreenSyncView: View {
                     Text("Include")
                     #endif
                 }
-                    .toggleStyle(.switch).controlSize(.small)
+                    .lumaSwitch().controlSize(.small)
                     .accessibilityLabel("Include \(device.name) in \(sync.title)")
             }
         }
@@ -345,7 +345,7 @@ struct ScreenSyncView: View {
                                 .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .toggleStyle(.switch).controlSize(.small)
+                    .lumaSwitch().controlSize(.small)
                     restoreToggle
                     Text("Edge depth sets how far edges, corners, and half edges reach into the picture.")
                         .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -364,7 +364,7 @@ struct ScreenSyncView: View {
                     .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .toggleStyle(.switch).controlSize(.small)
+        .lumaSwitch().controlSize(.small)
     }
 
     // MARK: Audio tuning

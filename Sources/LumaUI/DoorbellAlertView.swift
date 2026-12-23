@@ -44,7 +44,7 @@ struct DoorbellAlertSection: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Image(systemName: "bell.badge.fill").font(.system(size: 24)).foregroundStyle(config.enabled ? Color.accentColor : .secondary).accessibilityHidden(true)
+            Image(systemName: "bell.badge.fill").font(.system(size: 24)).foregroundStyle(config.enabled ? Color.lumaAccent : .secondary).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text("Flash lights when the doorbell rings").font(.system(size: 14, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
@@ -57,7 +57,7 @@ struct DoorbellAlertSection: View {
                 Text("Slow pulses, then each light goes back to exactly how it was.").font(.system(size: 12)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 12)
-            Toggle("Doorbell alert", isOn: binding(\.enabled)).labelsHidden().toggleStyle(.switch)
+            Toggle("Doorbell alert", isOn: binding(\.enabled)).labelsHidden().lumaSwitch()
         }
     }
 
@@ -83,7 +83,7 @@ struct DoorbellAlertSection: View {
                     ForEach(store.lights) { light in
                         Toggle(isOn: Binding(get: { config.deviceIDs.contains(light.id) }, set: { on in
                             edit { $0.deviceIDs = on ? $0.deviceIDs + [light.id] : $0.deviceIDs.filter { $0 != light.id } }
-                        })) { Text("\(light.name) · \(light.room)").font(.system(size: 13)) }
+                        })) { Text("\(light.name) · \(light.room)").font(.system(size: 13)) }.tint(Color.lumaSwitch)
                     }
                 }.padding(.top, 6)
             } label: {
@@ -113,7 +113,7 @@ struct DoorbellAlertSection: View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle("Quiet hours", isOn: Binding(get: { config.quietStart != nil }, set: { on in
                 edit { $0.quietStart = on ? 22 * 60 : nil; $0.quietEnd = on ? 7 * 60 : nil }
-            }))
+            })).tint(Color.lumaSwitch)
             if let start = config.quietStart, let end = config.quietEnd {
                 HStack(spacing: 12) {
                     DatePicker("From", selection: minuteBinding(start) { m in edit { $0.quietStart = m } }, displayedComponents: .hourAndMinute)
@@ -178,7 +178,7 @@ private struct FlowRooms: View {
                 Button { toggle(room, !on) } label: {
                     Label(room, systemImage: on ? "checkmark.circle.fill" : "circle").font(.system(size: 13)).lineLimit(1)
                 }
-                .buttonStyle(.bordered).tint(on ? .accentColor : .secondary)
+                .buttonStyle(.bordered).tint(on ? .lumaAccent : .secondary)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }

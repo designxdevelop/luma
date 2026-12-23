@@ -50,7 +50,7 @@ struct ScheduleSyncCard: View {
                  : "Let a Mac, Windows or Linux computer that stays on run your schedules while Luma is closed here. Changes and pauses you make on this \(PlatformCopy.device) reach it.")
                 .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if ScheduleSyncController.canRun {
-                Button("Run Schedules on This Mac", systemImage: "desktopcomputer") { act { try sync.becomeRunner() } }.buttonStyle(.borderedProminent)
+                Button("Run Schedules on This Mac", systemImage: "desktopcomputer") { act { try sync.becomeRunner() } }.prominentButton()
             }
             pairField(label: "Pair with a computer")
         }

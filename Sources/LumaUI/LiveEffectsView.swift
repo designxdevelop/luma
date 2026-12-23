@@ -30,7 +30,7 @@ struct LiveEffectsView: View {
                     }
                     Button(effects.running ? "Restart Effect" : "Start Effect") {
                         effects.start(targetID: targetID, title: title, deviceIDs: playable.map(\.id))
-                    }.buttonStyle(.borderedProminent).disabled(playable.isEmpty)
+                    }.prominentButton().disabled(playable.isEmpty)
                 }
                 Card {
                     VStack(alignment: .leading, spacing: 16) {

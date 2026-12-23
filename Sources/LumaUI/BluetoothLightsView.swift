@@ -125,7 +125,7 @@ struct BluetoothLightsView: View {
 
     @ViewBuilder private func controls(_ profile: GoveeBLEProfile) -> some View {
         Toggle("Power", isOn: Binding(get: { ble.readback.power ?? false }, set: { ble.send(GoveeBLE.power($0), thenRead: GoveeBLE.Query.power.frame) }))
-            .disabled(ble.readback.power == nil)
+            .tint(Color.lumaSwitch).disabled(ble.readback.power == nil)
         VStack(alignment: .leading, spacing: 4) {
             Text("Brightness \(ble.readback.brightness.map { "\($0)%" } ?? "—")").font(.system(size: 12))
             Slider(value: $brightness, in: 1...100, step: 1) { editing in
@@ -181,7 +181,7 @@ struct BluetoothLightsView: View {
         Text("Settings for the group already set up in Govee Home. Members can't be read or changed over Bluetooth yet.")
             .font(.system(size: 11)).foregroundStyle(.secondary)
         if let enabled = r.groupEnabled {
-            Toggle("Group sync", isOn: Binding(get: { enabled }, set: { ble.send(GoveeBLE.DreamView.setEnabled($0), thenRead: GoveeBLE.DreamView.query(.switchGroup)) }))
+            Toggle("Group sync", isOn: Binding(get: { enabled }, set: { ble.send(GoveeBLE.DreamView.setEnabled($0), thenRead: GoveeBLE.DreamView.query(.switchGroup)) })).tint(Color.lumaSwitch)
         }
         if let area = r.groupApplyArea, let content = r.groupContentMode, area <= 1, content <= 1 {
             let set = { (whole: Bool, movie: Bool) in ble.send(GoveeBLE.DreamView.setVideo(wholeScreen: whole, movie: movie), thenRead: GoveeBLE.DreamView.query(.videoSettings)) }

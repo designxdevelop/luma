@@ -16,7 +16,7 @@ struct CircadianView: View {
                 PageHeader(title: "Circadian", subtitle: "Adjust white temperature and brightness through the day.")
                 Card {
                     VStack(alignment: .leading, spacing: 16) {
-                        Toggle("Follow daylight", isOn: Binding(get: { controller.enabled }, set: { controller.configure(enabled: $0) }))
+                        Toggle("Follow daylight", isOn: Binding(get: { controller.enabled }, set: { controller.configure(enabled: $0) })).tint(Color.lumaSwitch)
                         Picker("Preset", selection: Binding(get: { controller.config.preset }, set: {
                             controller.setPreset($0, enable: controller.enabled)
                         })) {
@@ -47,7 +47,7 @@ struct CircadianView: View {
                             DaylightCurve(config: controller.config, now: tick.date, target: controller.currentTarget(at: tick.date))
                         }
                         Button("Apply Current Daylight Now") { controller.applyNow() }
-                            .buttonStyle(.borderedProminent)
+                            .prominentButton()
                             .disabled(!lights.contains { controller.targetDeviceIDs.isEmpty || controller.targetDeviceIDs.contains($0.id) })
                     }
                 }
@@ -59,7 +59,7 @@ struct CircadianView: View {
                         } else {
                             Toggle("All compatible lights", isOn: Binding(get: { controller.targetDeviceIDs.isEmpty }, set: { all in
                                 controller.configure(enabled: controller.enabled, deviceIDs: all ? [] : lights.map(\.id))
-                            }))
+                            })).tint(Color.lumaSwitch)
                             if !controller.targetDeviceIDs.isEmpty {
                                 Divider()
                                 ForEach(lights) { light in
@@ -70,7 +70,7 @@ struct CircadianView: View {
                                     })) {
                                         HStack { LightOrb(device: light, size: 28); Text(light.name) }
                                     }
-                                    .disabled(controller.targetDeviceIDs == [light.id])
+                                    .tint(Color.lumaSwitch).disabled(controller.targetDeviceIDs == [light.id])
                                 }
                             }
                         }

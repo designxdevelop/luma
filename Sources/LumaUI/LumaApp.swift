@@ -13,7 +13,7 @@ public struct LumaApp: App {
             RootView(store: store, navigation: navigation)
                 .acceptsActivationClicks()
                 .frame(minWidth: 1020, minHeight: 700)
-                .tint(.lumaAccentFill)
+                .tint(.lumaAccent)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in store.shutdown() }
                 .onChange(of: store.shortcutVocabulary, initial: true) { LumaSiri.vocabularyChanged() }
         }

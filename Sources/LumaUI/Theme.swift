@@ -6,33 +6,46 @@ import UIKit
 #endif
 import LumaCore
 
-// Luma's visual language: neutral surfaces, one warm accent, and light colors
-// drawn from the lights themselves. Every color resolves for light and dark.
+// Luma's visual language, "Horizon": warm stone or charcoal surfaces, bold type,
+// rust for actions, green for switches, and blocks in each light's own colors.
+// Every color resolves for light and dark. Ratios below are WCAG contrast.
 
 extension Color {
-    init(rgb: Int) { self.init(red: Double((rgb >> 16) & 255) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255) }
+    nonisolated init(rgb: Int) { self.init(red: Double((rgb >> 16) & 255) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255) }
 
     /// Window background behind pages.
-    static let canvas = dynamic(light: 0xF5F5F7, dark: 0x161618)
-    /// Cards and grouped content.
-    static let surface = dynamic(light: 0xFFFFFF, dark: 0x202023)
+    static let canvas = dynamic(light: 0xEEEDE8, dark: 0x161819)
+    /// Cards, slabs, and grouped content.
+    static let surface = dynamic(light: 0xFFFEFA, dark: 0x272A2C)
     /// Wells inside cards: code samples, inline fields, segment tracks.
-    static let well = dynamic(light: 0xF0F0F2, dark: 0x2A2A2E)
-    /// Hairline borders around cards.
+    static let well = dynamic(light: 0xE4E3DD, dark: 0x34383A)
+    /// The raised choice in a `CapsulePicker`.
+    static let segment = dynamic(light: 0xFFFEFA, dark: 0x4D5254)
+    /// Blocks that aren't lit.
+    static let track = dynamic(light: 0xD9D9D3, dark: 0x45494A)
+    /// The thin edge that keeps a near-white block visible on a card.
+    static let blockEdge = dynamic(light: 0x201614, dark: 0xFFFFFF, lightAlpha: 0.26, darkAlpha: 0.19)
+    /// Hairline borders and separators.
     static let hairline = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.07, darkAlpha: 0.08)
-    /// Brand accent for text, icons, and tinted pills. Measured (WCAG):
-    /// light #A84C00 is 5.7:1 on cards and 4.8:1 on its own 12% pill;
-    /// dark #FFA347 is 8.2:1 on cards and 6.5:1 on its pill.
-    static let lumaAccent = dynamic(light: 0xA84C00, dark: 0xFFA347)
-    /// Brand accent for filled controls (the app-wide `.tint`): prominent
-    /// buttons, switches, sliders. White labels on it measure 4.8:1 in both
-    /// modes; as a fill it is 3.4:1 against dark cards.
-    static let lumaAccentFill = dynamic(light: 0xB95500, dark: 0xB95500)
-    /// Status colors, each at least 4.5:1 as text on cards and on their own
-    /// 12% tinted pill (light 4.8–5.3:1, dark 4.9–7.1:1).
-    static let success = dynamic(light: 0x1D7543, dark: 0x4CD483)
-    static let warning = dynamic(light: 0x8C5200, dark: 0xFFB340)
-    static let danger = dynamic(light: 0xB52A25, dark: 0xFF6961)
+    /// Text. Secondary text is 4.8:1 or more on the page, cards, and wells.
+    static let ink = dynamic(light: 0x25272A, dark: 0xF9F6EF)
+    static let inkSecondary = dynamic(light: 0x60615E, dark: 0xB6B7B4)
+    /// Rust for text and icons that act; also the app-wide `.tint`. 5:1 or more
+    /// on the page, cards, and wells, and 4.6:1 or more on its own 12% pill.
+    static let lumaAccent = dynamic(light: 0xA63820, dark: 0xFF997A)
+    /// Rust behind white labels: prominent buttons and chosen chips. Labels are
+    /// 4.8:1 or more in both modes; the fill is 3:1 against dark cards.
+    static let lumaAccentFill = dynamic(light: 0xA63820, dark: 0xC04E33)
+    /// Switches that are on (`lumaSwitch()`).
+    static let lumaSwitch = dynamic(light: 0x33675B, dark: 0x579887)
+    /// The dimmer is dark in both modes, so every light color shows on it.
+    static let dimmer = Color(rgb: 0x302927)
+    static let dimmerUnlit = Color(rgb: 0x584E48)
+    /// Status colors, each at least 4.6:1 as text on the page, cards, wells, and
+    /// their own 12% pill.
+    static let success = dynamic(light: 0x186A3B, dark: 0x4CD483)
+    static let warning = dynamic(light: 0x855000, dark: 0xFFB340)
+    static let danger = dynamic(light: 0xAE2A25, dark: 0xFF7A70)
     /// Kept for older call sites; the sidebar now uses the system material.
     static let sidebar = canvas
 
@@ -52,6 +65,34 @@ extension Color {
         })
         #endif
     }
+}
+
+// MARK: - Type
+
+/// A design size that still follows Dynamic Type; plain `.system(size:)` doesn't.
+private struct ScaledFont: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    private let weight: Font.Weight
+    init(_ size: CGFloat, _ weight: Font.Weight) {
+        // Grows on the curve of the system style nearest in size.
+        let style: Font.TextStyle = switch size {
+        case ..<13: .caption
+        case ..<15: .footnote
+        case ..<17: .subheadline
+        case ..<20: .body
+        case ..<22: .title3
+        case ..<28: .title2
+        case ..<34: .title
+        default: .largeTitle
+        }
+        _size = ScaledMetric(wrappedValue: size, relativeTo: style)
+        self.weight = weight
+    }
+    func body(content: Content) -> some View { content.font(.system(size: size, weight: weight)) }
+}
+
+extension View {
+    func scaledFont(_ size: CGFloat, _ weight: Font.Weight = .regular) -> some View { modifier(ScaledFont(size, weight)) }
 }
 
 enum Appearance: String, CaseIterable, Identifiable {
@@ -91,9 +132,16 @@ extension LightDevice {
         if let k = colorTemperature, k > 0 { return kelvinColor(k) }
         return Color(rgb: rgb ?? 0xFFC98F)
     }
-    var isStrip: Bool { let text = (sku + " " + name).lowercased(); return ["strip", "rope", "sofa", "neon", "ribbon"].contains { text.contains($0) } }
-    var isBar: Bool { let text = (sku + " " + name).lowercased(); return ["bar", "tv", "backlight"].contains { text.contains($0) } }
-    var symbol: String { isStrip ? "light.ribbon.fill" : isBar ? "light.beacon.max.fill" : name.lowercased().contains("lamp") || sku.lowercased().contains("lamp") ? "lamp.floor.fill" : "lightbulb.led.fill" }
+    private var kindText: String { (sku + " " + name).lowercased() }
+    private func isKind(_ words: String...) -> Bool { words.contains { kindText.contains($0) } }
+    /// Filled while the light is on, outlined while it is off or unknown.
+    var symbol: String {
+        let base = isKind("strip", "rope", "sofa", "neon", "ribbon") ? "light.ribbon"
+            : isKind("tv", "backlight") ? "tv"
+            : isKind("bar", "panel") ? "light.panel"
+            : isKind("lamp") ? "lamp.floor" : "lightbulb"
+        return isLit ? base + ".fill" : base
+    }
     var connection: Connection {
         if isDemo { return .demo }
         if online == false { return .offline }
@@ -111,7 +159,7 @@ extension LightDevice {
             }
         }
         var icon: String { switch self { case .local: "wifi"; case .cloud: "cloud"; case .demo: "sparkles"; case .offline: "wifi.slash" } }
-        var tint: Color { switch self { case .local, .cloud: .secondary; case .demo: .lumaAccent; case .offline: .danger } }
+        var tint: Color { switch self { case .local, .cloud: .inkSecondary; case .demo: .lumaAccent; case .offline: .danger } }
     }
 }
 
@@ -137,89 +185,124 @@ func rgbValue(of color: Color) -> Int? {
     return (Int((r * 255).rounded()) << 16) | (Int((g * 255).rounded()) << 8) | Int((b * 255).rounded())
 }
 
-// MARK: - Glow
+/// WCAG relative luminance, 0...1.
+func luminance(_ rgb: Int) -> Double {
+    0.2126 * ScreenColorMath.linear(UInt8((rgb >> 16) & 255)) + 0.7152 * ScreenColorMath.linear(UInt8((rgb >> 8) & 255)) + 0.0722 * ScreenColorMath.linear(UInt8(rgb & 255))
+}
 
-extension Color {
-    /// The same color with its hue turned, so one light color can still form a gradient.
-    func hueShifted(_ degrees: Double) -> Color {
-        guard let rgb = rgbValue(of: self) else { return self }
-        let r = Double((rgb >> 16) & 255) / 255, g = Double((rgb >> 8) & 255) / 255, b = Double(rgb & 255) / 255
-        let hi = max(r, g, b), delta = hi - min(r, g, b)
-        guard delta > 0 else { return self }
-        let hue = (hi == r ? (g - b) / delta : hi == g ? 2 + (b - r) / delta : 4 + (r - g) / delta) * 60 + degrees
-        return Color(hue: (hue.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) / 360, saturation: delta / hi, brightness: hi)
-    }
+/// Near-black or white, whichever reads better on a light's colors.
+func glyphColor(on colors: [Color]) -> Color {
+    let values = colors.compactMap { rgbValue(of: $0) }.map { luminance($0) }
+    return values.reduce(0, +) / Double(max(1, values.count)) > 0.2 ? Color(rgb: 0x201A19) : .white
 }
 
 extension LightDevice {
     var isLit: Bool { power == true && online != false }
     var hasPalette: Bool { (palette?.count ?? 0) > 1 }
-    /// What to draw the light with: the palette Luma last sent (segments, a known scene),
-    /// else its one color fanned into neighbors so it reads as light, not a flat fill.
+    /// What to draw the light with: the palette Luma last sent (segments, a known scene), else its one color.
     var lookColors: [Color] {
         if let palette, hasPalette { return palette.map { Color(rgb: $0) } }
-        let color = displayColor
-        return [color.hueShifted(-22), color, color.hueShifted(22)]
+        return [displayColor]
     }
 }
 
-/// Distinct colors and whites a scene sets, in step order, for its swatch.
-func sceneColors(_ scene: LightScene) -> [Color] {
-    var seen = Set<Int>(), colors: [Color] = []
-    for step in scene.steps {
-        let value = step.command.value
-        let key: Int? = switch step.command.instance {
-        case "colorRgb": value.number.map { Int($0) }
-        case "colorTemperatureK": value.number.map { -Int($0) }
-        case "segmentedColorRgb": value["rgb"]?.number.map { Int($0) }
-        default: nil
+// MARK: - Blocks
+
+/// Equal blocks across a width.
+nonisolated func blockFrames(_ count: Int, in size: CGSize, gap: CGFloat) -> [CGRect] {
+    let width = max(0, (size.width - gap * CGFloat(count - 1)) / CGFloat(max(count, 1)))
+    return (0..<count).map { CGRect(x: CGFloat($0) * (width + gap), y: 0, width: width, height: size.height) }
+}
+
+/// A light's level as 36 blocks. Lit blocks carry its colors in strip order;
+/// outlines instead of blocks mean the light hasn't reported.
+struct BlockMeter: View, Animatable {
+    private static let count = 36
+    private let colors: [Color]
+    private let fraction: Double
+    private let hollow: Bool
+    /// Follows `fraction` in an animation, so blocks light one after another.
+    private var shown: Double
+
+    init(colors: [Color], fraction: Double, hollow: Bool = false) {
+        self.colors = colors.isEmpty ? [.track] : colors
+        self.fraction = fraction
+        self.hollow = hollow
+        shown = fraction
+    }
+
+    nonisolated var animatableData: Double {
+        get { shown }
+        set { shown = newValue }
+    }
+
+    private func blocks(at fraction: Double) -> Int {
+        fraction > 0 ? max(1, Int((Double(Self.count) * min(fraction, 1)).rounded())) : 0
+    }
+
+    var body: some View {
+        let count = Self.count, lit = blocks(at: shown), span = max(lit, blocks(at: fraction), 1)
+        let colors = colors, hollow = hollow
+        let track = Color.track, edge = Color.blockEdge, outline = Color.inkSecondary.opacity(0.55)
+        // @Sendable: SwiftUI may draw off the main thread during an animation.
+        Canvas { @Sendable context, size in
+            for (index, frame) in blockFrames(count, in: size, gap: 2).enumerated() {
+                let block = Path(roundedRect: frame, cornerRadius: 1)
+                let border = Path(roundedRect: frame.insetBy(dx: 0.35, dy: 0.35), cornerRadius: 1)
+                if index < lit {
+                    context.fill(block, with: .color(colors[index * colors.count / span]))
+                    context.stroke(border, with: .color(edge), lineWidth: 0.7)
+                } else if hollow {
+                    context.stroke(border, with: .color(outline), lineWidth: 0.7)
+                } else {
+                    context.fill(block, with: .color(track))
+                }
+            }
         }
-        if let key, seen.insert(key).inserted { colors.append(key >= 0 ? Color(rgb: key) : kelvinColor(-key)) }
+        .frame(height: 7)
+        .accessibilityHidden(true)
     }
-    return Array(colors.prefix(8))
 }
 
-/// A glowing bar of a light's colors; `fraction` is how much of it is lit (brightness).
+/// Colors side by side, one block each: painted segments, a palette, an effect.
 struct LookStrip: View {
     let colors: [Color]
-    var fraction: Double = 1
-    var height: CGFloat = 5
+    var height: CGFloat = 12
     var body: some View {
-        let gradient = LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
-        Capsule().fill(Color.primary.opacity(0.08)).frame(height: height)
-            .overlay {
-                GeometryReader { proxy in
-                    Capsule().fill(gradient)
-                        .background(Capsule().fill(gradient).blur(radius: height * 1.6).opacity(0.85))
-                        .frame(width: max(height, proxy.size.width * min(max(fraction, 0), 1)))
-                        .opacity(fraction > 0 ? 1 : 0)
-                }
+        let colors = colors, track = Color.track, edge = Color.blockEdge
+        Canvas { @Sendable context, size in
+            for (color, frame) in zip(colors, blockFrames(colors.count, in: size, gap: 2)) {
+                let block = Path(roundedRect: frame, cornerRadius: 2)
+                context.fill(block, with: .color(track)) // Shows through as a color fades out.
+                context.fill(block, with: .color(color))
+                context.stroke(Path(roundedRect: frame.insetBy(dx: 0.35, dy: 0.35), cornerRadius: 2), with: .color(edge), lineWidth: 0.7)
             }
-            .animation(.spring(duration: 0.45), value: fraction)
-            .accessibilityHidden(true)
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
     }
 }
 
-/// Soft light from the given colors, fading downward: the room's glow behind a page.
-struct AmbientGlow: View {
-    let colors: [Color]
-    @Environment(\.colorScheme) private var scheme
+/// Drag or tap anywhere on a row of blocks. Positions arrive as 0...1 across the
+/// blocks; the padding beside them counts as the nearest end.
+struct BlockDrag<Blocks: View>: View {
+    var inset: CGFloat = 16
+    let enabled: Bool
+    let onChange: (Double) -> Void
+    let onEnd: () -> Void
+    @ViewBuilder var blocks: Blocks
     var body: some View {
-        let colors = Array(colors.prefix(6))
         GeometryReader { proxy in
-            let w = proxy.size.width, h = proxy.size.height
-            ZStack {
-                ForEach(Array(colors.enumerated()), id: \.offset) { i, color in
-                    Ellipse().fill(color).frame(width: max(w / Double(colors.count), w * 0.45), height: h * 0.7)
-                        .position(x: w * (Double(i) + 0.5) / Double(colors.count), y: i.isMultiple(of: 2) ? h * 0.05 : h * 0.3)
-                }
-            }
-            .blur(radius: 70)
+            blocks.padding(.horizontal, inset)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { touch in
+                        let position = Double((touch.location.x - inset) / max(1, proxy.size.width - inset * 2))
+                        onChange(min(max(position, 0), 1))
+                    }
+                    .onEnded { _ in onEnd() },
+                    including: enabled ? .all : .none)
         }
-        .opacity(scheme == .dark ? 0.42 : 0.3)
-        .mask(LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom))
-        .animation(.easeInOut(duration: 0.8), value: colors)
-        .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
@@ -227,44 +310,52 @@ struct AmbientGlow: View {
 
 /// Standard grouped surface. Use for every top-level block on a page.
 struct Card<Content: View>: View {
-    var padding: CGFloat = 20
+    var padding: CGFloat = compactSpacing(20, 16)
     @ViewBuilder var content: Content
     var body: some View {
         content.padding(padding).frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.hairline))
     }
 }
 /// Older name kept so untouched pages still compile.
 typealias Panel = Card
 
-/// Page header: title, one line of context, and trailing actions.
+/// Page header: a large title, one line of context, and trailing actions.
 struct PageHeader<Actions: View>: View {
     let title: String
     var subtitle: String?
     @ViewBuilder var actions: Actions
     var body: some View {
-        // Actions drop below the title when the page is too narrow (iPhone).
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 16) {
-                titles
-                Spacer(minLength: 12)
-                HStack(spacing: 8) { actions }.controlSize(.regular).fixedSize()
-            }
-            VStack(alignment: .leading, spacing: 12) {
-                titles
-                HStack(spacing: 8) { actions }.controlSize(.regular).fixedSize()
-            }
-            VStack(alignment: .leading, spacing: 12) {
-                titles
-                VStack(alignment: .leading, spacing: 8) { actions }.controlSize(.regular)
+        if Actions.self == EmptyView.self {
+            titles
+        } else {
+            // Actions drop below the title when the page is too narrow (iPhone).
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    titles
+                    Spacer(minLength: 8)
+                    HStack(spacing: compactSpacing(8, 4)) { actions }.controlSize(.regular).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    titles
+                    HStack(spacing: 8) { actions }.controlSize(.regular).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    titles
+                    VStack(alignment: .leading, spacing: 8) { actions }.controlSize(.regular)
+                }
             }
         }
     }
     private var titles: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 26, weight: .bold)).tracking(-0.5).accessibilityAddTraits(.isHeader)
-            if let subtitle { Text(subtitle).font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        VStack(alignment: .leading, spacing: 3) {
+            // A single word can't wrap, so it shrinks to fit instead of breaking.
+            Text(title).tracking(compactSpacing(-0.8, -1.65)).scaledFont(compactSpacing(28, 38), .bold).foregroundStyle(Color.ink)
+                .lineLimit(title.contains(" ") ? nil : 1).minimumScaleFactor(0.5).accessibilityAddTraits(.isHeader)
+            if let subtitle {
+                Text(subtitle).scaledFont(compactSpacing(13, 14)).foregroundStyle(Color.inkSecondary).monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
@@ -285,8 +376,8 @@ struct SectionHeader<Accessory: View>: View {
     @ViewBuilder var accessory: Accessory
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(title).font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
-            if let detail { Text(detail).font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit() }
+            Text(title).tracking(compactSpacing(-0.2, -0.4)).scaledFont(compactSpacing(15, 17), .bold).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+            if let detail { Text(detail).scaledFont(compactSpacing(12, 13)).foregroundStyle(Color.inkSecondary).monospacedDigit() }
             Spacer(minLength: 8)
             accessory
         }
@@ -300,7 +391,7 @@ extension SectionHeader where Accessory == EmptyView {
 struct StatusPill: View {
     let text: String
     var icon: String?
-    var tint: Color = .secondary
+    var tint: Color = .inkSecondary
     var busy = false
     var body: some View {
         HStack(spacing: 4) {
@@ -308,48 +399,31 @@ struct StatusPill: View {
             else if let icon { Image(systemName: icon).imageScale(.small) }
             Text(text).lineLimit(1)
         }
-        .font(.system(size: 11, weight: .medium)).foregroundStyle(tint)
-        .padding(.horizontal, 7).padding(.vertical, 3)
+        .scaledFont(compactSpacing(11, 12), .semibold).foregroundStyle(tint)
+        .padding(.horizontal, 8).padding(.vertical, 3)
         .background(tint.opacity(0.12), in: Capsule())
         .accessibilityElement(children: .combine)
     }
 }
 
-/// A glowing disc of a light's colors, dimmed when it is off. A light with a
-/// palette (painted segments, a scene) turns slowly, the way those effects move.
+/// A light's symbol on a disc of its colors, for lists. Gray while it is off.
 struct LightOrb: View {
     let device: LightDevice
     var size: CGFloat = 44
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var spin = false
     var body: some View {
-        let on = device.isLit
-        let colors = device.lookColors
-        let ring = AngularGradient(colors: colors + [colors[0]], center: .center)
-        let turns = on && device.hasPalette && !reduceMotion
+        let on = device.isLit, colors = device.lookColors
         ZStack {
-            if on {
-                Group {
-                    Circle().fill(ring).blur(radius: size * 0.2).opacity(0.8)
-                    Circle().fill(ring).padding(size * 0.14)
-                }
-                .rotationEffect(.degrees(spin ? 360 : 0))
-                .animation(spin ? .linear(duration: 18).repeatForever(autoreverses: false) : nil, value: spin)
-                Circle().fill(RadialGradient(colors: [.white.opacity(0.6), .white.opacity(0)], center: UnitPoint(x: 0.34, y: 0.28), startRadius: 0, endRadius: size * 0.36))
-                    .padding(size * 0.14)
-            } else {
-                Circle().fill(Color.primary.opacity(0.08)).padding(size * 0.14)
-            }
-            Image(systemName: device.symbol).font(.system(size: size * 0.3, weight: .semibold))
-                .foregroundStyle(on ? Color.white : Color.secondary)
-                .shadow(color: .black.opacity(on ? 0.35 : 0), radius: 1.5, y: 0.5)
+            Circle().fill(Color.track)
+            if on { Circle().fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)) }
+            Circle().strokeBorder(Color.blockEdge, lineWidth: on ? 0.7 : 0)
+            Image(systemName: device.symbol).font(.system(size: size * 0.44, weight: .medium))
+                .foregroundStyle(on ? glyphColor(on: colors) : Color.inkSecondary)
         }
         .frame(width: size, height: size)
-        .opacity(device.online == false ? 0.5 : 1)
-        .animation(.easeOut(duration: 0.3), value: on)
-        .animation(.easeOut(duration: 0.3), value: device.rgb)
-        .animation(.easeOut(duration: 0.3), value: device.palette)
-        .task(id: turns) { spin = turns }
+        .opacity(device.online == false ? 0.6 : 1)
+        .animation(.easeOut(duration: 0.2), value: on)
+        .animation(.easeOut(duration: 0.2), value: device.rgb)
+        .animation(.easeOut(duration: 0.2), value: device.palette)
         .accessibilityHidden(true)
     }
 }
@@ -362,9 +436,9 @@ struct EmptyState<Actions: View>: View {
     @ViewBuilder var actions: Actions
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 30, weight: .light)).foregroundStyle(Color.lumaAccent).frame(height: 40)
-            Text(title).font(.system(size: 15, weight: .semibold))
-            Text(message).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420).fixedSize(horizontal: false, vertical: true)
+            Image(systemName: icon).font(.system(size: 28)).foregroundStyle(Color.lumaAccent).frame(height: 36).accessibilityHidden(true)
+            Text(title).tracking(-0.4).scaledFont(compactSpacing(16, 19), .bold).foregroundStyle(Color.ink).multilineTextAlignment(.center)
+            Text(message).scaledFont(compactSpacing(13, 14)).foregroundStyle(Color.inkSecondary).multilineTextAlignment(.center).frame(maxWidth: 420).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) { actions }.padding(.top, 6)
         }.frame(maxWidth: .infinity).padding(.vertical, 36).padding(.horizontal, 20)
     }
@@ -379,7 +453,7 @@ struct InlineMessage: View {
     var isError = true
     var body: some View {
         Label(text, systemImage: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-            .font(.system(size: 12)).foregroundStyle(isError ? Color.warning : Color.success)
+            .scaledFont(compactSpacing(12, 13)).foregroundStyle(isError ? Color.warning : Color.success)
             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -409,58 +483,52 @@ func copyToPasteboard(_ text: String) {
     #endif
 }
 
-/// Brightness as a wide bar: drag (or tap) anywhere to set it.
+/// Brightness as a wall of blocks: drag (or tap) anywhere on them to set it. The
+/// white block is the edge a finger moves.
 ///
 /// Holds a local draft while dragging so telemetry or pending-state updates
-/// cannot snap the fill back mid-drag. A drag commits once on release, and only
-/// if the freshest requested value differs; accessibility adjustments commit
-/// immediately.
+/// cannot snap the blocks back mid-drag. A drag commits once on release, and
+/// only if the freshest requested value differs; accessibility adjustments
+/// commit immediately.
 struct BrightnessBar: View {
+    private static let count = 40
     let store: HomeStore
     let device: LightDevice
-    var height: CGFloat = 64
     @State private var draft: Int?
     private var value: Int { draft ?? device.brightness ?? 0 }
     private var enabled: Bool { device.supports("brightness") && device.online != false }
     var body: some View {
-        GeometryReader { proxy in
-            let fill = proxy.size.width * CGFloat(value) / 100
-            ZStack(alignment: .leading) {
-                Color.well
-                LinearGradient(colors: device.lookColors, startPoint: .leading, endPoint: .trailing)
-                    .opacity(device.isLit ? 0.8 : 0.3)
-                    .frame(width: fill)
-                    .overlay(alignment: .trailing) {
-                        // The lit edge: where a finger would grab.
-                        Capsule().fill(.white.opacity(0.9)).frame(width: 3).padding(.vertical, height * 0.24).padding(.trailing, 6)
-                            .shadow(color: .white.opacity(0.8), radius: 4).opacity(fill > 20 ? 1 : 0)
-                    }
-                HStack(spacing: 10) {
-                    Image(systemName: "sun.max").font(.system(size: 16, weight: .medium))
-                    Text("Brightness").font(.system(size: 16, weight: .semibold))
-                    Spacer()
-                    Text(device.brightness == nil && draft == nil ? "—" : "\(value)%").font(.system(size: 22, weight: .bold)).monospacedDigit()
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "sun.max.fill").scaledFont(18)
+                Text("Brightness").tracking(-0.4).scaledFont(17, .semibold)
+                Spacer(minLength: 8)
+                if device.online == false {
+                    Label("Offline", systemImage: "wifi.slash").scaledFont(17, .semibold)
+                } else {
+                    Text(device.brightness == nil && draft == nil ? "—" : "\(value)%").tracking(-1).scaledFont(30, .bold).monospacedDigit()
                 }
-                .foregroundStyle(.primary).shadow(color: Color.canvas.opacity(0.55), radius: 2).padding(.horizontal, 18)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.hairline))
-            .shadow(color: device.isLit ? device.displayColor.opacity(0.3 * Double(value) / 100) : .clear, radius: 16, y: 5)
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged {
-                    let next = brightnessPercent(atX: $0.location.x, width: proxy.size.width)
-                    draft = next
-                    store.streamManualBrightness(next, to: device.id)
-                }
-                .onEnded { _ in if let draft { request(draft) }; draft = nil },
-                including: enabled ? .all : .none)
+            .lineLimit(1).minimumScaleFactor(0.6)
+            .foregroundStyle(.white).frame(minHeight: 36)
+            .padding(.horizontal, 16).padding(.top, 15)
+            BlockDrag(enabled: enabled) { position in
+                let next = brightnessPercent(at: position)
+                draft = next
+                store.streamManualBrightness(next, to: device.id)
+            } onEnd: {
+                if let draft { request(draft) }
+                draft = nil
+            } blocks: {
+                blocks.frame(height: 73).padding(.vertical, 18)
+            }
+            .frame(height: 109)
         }
-        .frame(height: height)
-        .opacity(enabled ? 1 : 0.5)
+        .background(Color.dimmer, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .opacity(device.supports("brightness") ? 1 : 0.5)
         .accessibilityElement()
         .accessibilityLabel("Brightness for \(device.name)")
-        .accessibilityValue(device.brightness.map { "\($0) percent" } ?? "Unknown")
+        .accessibilityValue(device.online == false ? "Offline" : device.brightness.map { "\($0) percent" } ?? "Unknown")
         .accessibilityAdjustableAction { direction in
             guard enabled else { return }
             switch direction {
@@ -473,16 +541,121 @@ struct BrightnessBar: View {
         .help("Drag to set brightness")
         #endif
     }
+
+    /// Faint while the light is off, unlit while it can't be reached.
+    private var blocks: some View {
+        let count = Self.count, colors = device.lookColors, unlit = Color.dimmerUnlit
+        let lit = device.online == false || value <= 0 ? 0 : max(1, Int((Double(count * value) / 100).rounded()))
+        let opacity = device.power == false && draft == nil ? 0.35 : 1
+        return Canvas { @Sendable context, size in
+            for (index, frame) in blockFrames(count, in: size, gap: 3).enumerated() {
+                let block = Path(roundedRect: frame, cornerRadius: 2)
+                context.fill(block, with: .color(unlit))
+                guard index < lit else { continue }
+                let color: Color = index == lit - 1 ? .white : colors[index * colors.count / lit]
+                context.fill(block, with: .color(color.opacity(opacity)))
+            }
+        }
+    }
+
     private func request(_ value: Int) {
         guard store.devices.first(where: { $0.id == device.id })?.brightness != value else { return }
         store.perform(.brightness(value), ids: [device.id])
     }
 }
 
-/// Whole-percent brightness for a point on the bar; the light's minimum is 1%.
-func brightnessPercent(atX x: CGFloat, width: CGFloat) -> Int {
-    guard width > 0 else { return 1 }
-    return min(100, max(1, Int((x / width * 100).rounded())))
+/// Whole-percent brightness for a 0...1 point on the dimmer; the light's minimum is 1%.
+func brightnessPercent(at position: Double) -> Int { min(100, max(1, Int((position * 100).rounded()))) }
+
+/// Something under way or waiting for a choice, with its actions. Without an
+/// icon it shows a spinner.
+struct StatusCard<Actions: View>: View {
+    let title: String
+    var detail: String?
+    var icon: String?
+    var tint: Color = .lumaAccent
+    /// How far along it is, or its colors.
+    var meter: BlockMeter?
+    /// Actions go under the text, side by side.
+    var stacked = false
+    @ViewBuilder var actions: Actions
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var body: some View {
+        let stacked = stacked || typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+        VStack(alignment: .leading, spacing: 8) {
+            layout {
+                HStack(spacing: 12) {
+                    Group {
+                        if let icon { Image(systemName: icon).scaledFont(18, .medium).foregroundStyle(tint) } else { ProgressView().controlSize(.small) }
+                    }
+                    .frame(minWidth: 22).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title).tracking(-0.3).scaledFont(15, .semibold).foregroundStyle(Color.ink)
+                        if let detail { Text(detail).scaledFont(13).foregroundStyle(Color.inkSecondary).monospacedDigit() }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .combine)
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, stacked ? 4 : 0)
+                HStack(spacing: 5) { actions }
+            }
+            if let meter { meter.padding(.trailing, 6).padding(.bottom, 6) }
+        }
+        .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: compactSpacing(48, 60), alignment: .leading)
+        .background(Color.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+// MARK: - Buttons
+
+/// Horizon's flat buttons: a slab on the page, or with `.canvas` a pill on a card.
+struct SlabButtonStyle: ButtonStyle {
+    var tint: Color = .ink
+    var fill: Color = .surface
+    var radius: CGFloat = 11
+    var wide = false
+    /// Space beside the label. Buttons without a fill need less.
+    var inset: CGFloat = 14
+    @Environment(\.isEnabled) private var isEnabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .scaledFont(compactSpacing(13, 15), .semibold).foregroundStyle(tint)
+            .padding(.horizontal, inset)
+            .frame(maxWidth: wide ? .infinity : nil, minHeight: compactSpacing(32, 44))
+            .background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .contentShape(Rectangle())
+            .opacity(!isEnabled ? 0.45 : configuration.isPressed ? 0.6 : 1)
+    }
+}
+extension ButtonStyle where Self == SlabButtonStyle {
+    /// On the page, in a card's color.
+    static var slab: SlabButtonStyle { .init() }
+    /// On a card, in the page's color.
+    static var pill: SlabButtonStyle { .init(fill: .canvas, radius: 22) }
+    /// The one thing to do next.
+    static var filled: SlabButtonStyle { .init(tint: .white, fill: .lumaAccentFill, radius: 22) }
+}
+
+/// Gives way a little under a finger; with Reduce Motion it only dims.
+struct PressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+extension View {
+    /// The system's prominent button, white on rust in both modes.
+    func prominentButton() -> some View { buttonStyle(.borderedProminent).tint(Color.lumaAccentFill) }
+    /// A switch that is green when on, so it doesn't read as an action.
+    func lumaSwitch() -> some View { toggleStyle(.switch).tint(Color.lumaSwitch) }
 }
 
 // MARK: - Platform modifiers
@@ -493,7 +666,7 @@ extension View {
         #if os(macOS)
         toggleStyle(.checkbox)
         #else
-        toggleStyle(.switch)
+        lumaSwitch()
         #endif
     }
 
@@ -507,13 +680,16 @@ extension View {
     }
 }
 
+/// Space beside a page's content: roomy on the Mac, phone-sized on iOS.
+let pageMargin = compactSpacing(28, 18)
+
 extension View {
-    /// Page margin: roomy on the Mac, phone-sized on iOS.
+    /// Page margins. A phone's large titles start right under the status bar.
     func pagePadding() -> some View {
         #if os(macOS)
-        padding(28)
+        padding(pageMargin)
         #else
-        padding(16)
+        padding(.horizontal, pageMargin).padding(.top, UIDevice.current.userInterfaceIdiom == .pad ? 16 : 5).padding(.bottom, 24)
         #endif
     }
 

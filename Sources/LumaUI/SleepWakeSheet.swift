@@ -64,7 +64,7 @@ struct SleepWakeSheet: View {
                     Button(store.transitions.active[targetID] == nil ? "Start" : "Restart") {
                         store.transitions.start(targetID: targetID, title: targetTitle, deviceIDs: deviceIDs, plan: plan)
                         dismiss()
-                    }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(deviceIDs.isEmpty)
+                    }.prominentButton().keyboardShortcut(.defaultAction).disabled(deviceIDs.isEmpty)
                 }
             }.padding(compactSpacing(24, 16))
         }

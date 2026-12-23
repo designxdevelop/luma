@@ -33,7 +33,7 @@ struct SettingsView: View {
                             }
                             HStack(spacing: 8) {
                                 Button(store.cloudConnected ? "Change API Key…" : "Connect Account…") { connecting = true }
-                                    .buttonStyle(.borderedProminent)
+                                    .prominentButton()
                                 if store.cloudConnected { Button("Disconnect…", role: .destructive) { confirmingDisconnect = true } }
                             }.padding(.leading, 40)
                             Divider()
@@ -53,7 +53,7 @@ struct SettingsView: View {
                                     if store.accountSignedIn {
                                         Button { importFromAccount() } label: {
                                             HStack(spacing: 6) { if importingAccount { ProgressView().controlSize(.small) }; Text("Import from Govee Home") }
-                                        }.buttonStyle(.borderedProminent).disabled(importingAccount)
+                                        }.prominentButton().disabled(importingAccount)
                                         Button("Sign Out") { store.signOutOfGoveeHome() }
                                     } else {
                                         Button("Sign In to Govee Home…") { signingIn = true }.disabled(store.demo)
@@ -271,7 +271,7 @@ struct ConnectionSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 #if os(iOS)
                 TextField("Paste your API key", text: $key).textFieldStyle(.roundedBorder).textInputAutocapitalization(.never).autocorrectionDisabled().onSubmit { if !key.isEmpty { connect(saved: false) } }
-                PasteButton(payloadType: String.self) { key = ($0.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }.buttonBorderShape(.capsule).tint(Color.lumaAccent)
+                PasteButton(payloadType: String.self) { key = ($0.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }.buttonBorderShape(.capsule).tint(Color.lumaAccentFill)
                 #else
                 SecureField("Paste your API key", text: $key).textFieldStyle(.roundedBorder).onSubmit { if !key.isEmpty { connect(saved: false) } }
                 #endif
@@ -290,7 +290,7 @@ struct ConnectionSheet: View {
                 Button("Cancel") { key = ""; dismiss() }.keyboardShortcut(.cancelAction)
                 Button { connect(saved: false) } label: {
                     HStack(spacing: 6) { if store.busy { ProgressView().controlSize(.small) }; Text(store.busy ? "Connecting…" : "Connect") }
-                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(key.isEmpty || store.busy)
+                }.prominentButton().keyboardShortcut(.defaultAction).disabled(key.isEmpty || store.busy)
             }
         }.padding(24).sheetFrame(width: 460)
     }
@@ -333,6 +333,7 @@ private struct GoveeImportSheet: View {
                                                 .font(.system(size: 11)).foregroundStyle(.secondary)
                                         }
                                     }
+                                    .tint(Color.lumaSwitch)
                                 }
                             }
                         }
@@ -376,7 +377,7 @@ private struct GoveeImportSheet: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Import \(selected.count) Room\(selected.count == 1 ? "" : "s")") {
                     store.applyRoomImport(plan.changes.filter { selected.contains($0.id) }); dismiss()
-                }.buttonStyle(.borderedProminent).disabled(selected.isEmpty).keyboardShortcut(.defaultAction)
+                }.prominentButton().disabled(selected.isEmpty).keyboardShortcut(.defaultAction)
             }
         }
         .padding(compactSpacing(24, 16)).sheetFrame(width: 520, height: 560).background(Color.canvas)
@@ -433,7 +434,7 @@ private struct GoveeHomeSignInSheet: View {
                 Button("Cancel") { close() }.keyboardShortcut(.cancelAction)
                 Button { submit() } label: {
                     HStack(spacing: 6) { if working { ProgressView().controlSize(.small) }; Text(needsCode ? "Verify" : "Sign In") }
-                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                }.prominentButton().keyboardShortcut(.defaultAction)
                     .disabled(working || email.isEmpty || password.isEmpty || (needsCode && code.isEmpty))
             }
         }.padding(24).sheetFrame(width: 440)

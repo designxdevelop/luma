@@ -39,7 +39,7 @@ struct PerformanceDiagnosticsView: View {
     private var scanButton: some View {
         Button { store.fastDiscoverLAN() } label: {
             Label(store.scanning ? "Scanning…" : "Fast LAN Burst Scan", systemImage: "antenna.radiowaves.left.and.right")
-        }.buttonStyle(.borderedProminent).disabled(store.demo || store.scanning)
+        }.prominentButton().disabled(store.demo || store.scanning)
     }
 
     private var pingButton: some View {

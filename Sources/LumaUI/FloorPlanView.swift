@@ -143,7 +143,7 @@ struct FloorPlanView: View {
                     .help("Paint placed floor-plan lights with a 2D spatial gradient")
                 }
                 Button(editing ? "Done" : "Edit") { editing.toggle() }
-                    .buttonStyle(.borderedProminent).frame(minHeight: 44)
+                    .prominentButton().frame(minHeight: 44)
                     .keyboardShortcut("e", modifiers: .command)
                     .help(editing ? "Finish placing lights (⌘E)" : "Move pins and place lights (⌘E)")
                     .disabled(listMode)
@@ -183,7 +183,7 @@ struct FloorPlanView: View {
                         guard let data = importing else { return }
                         attempt { selectedID = try store.importFloorPlan(name: newName, image: data).uuidString; editing = true }
                         importing = nil
-                    }.disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }.tint(Color.lumaAccentFill).disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }
@@ -217,7 +217,7 @@ struct FloorPlanView: View {
                         Text(dir.rawValue.capitalized).tag(dir)
                     }
                 }
-                LookStrip(colors: gradientPreset.colors.map { Color(rgb: $0) }, height: 22)
+                LookStrip(colors: (0..<24).map { Color(rgb: SpatialGradient.sample(gradientPreset.colors, at: Double($0) / 23)) }, height: 22)
                 Text("Samples each placed pin's 2D coordinates on the floor plan so each light picks up its exact position in the room gradient.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -227,7 +227,7 @@ struct FloorPlanView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showingSpatialGradient = false } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Paint") { if let plan { applySpatialGradient(to: plan) } }
-                        .disabled(plan?.pins.isEmpty ?? true)
+                        .tint(Color.lumaAccentFill).disabled(plan?.pins.isEmpty ?? true)
                 }
             }
         }
@@ -241,7 +241,7 @@ struct FloorPlanView: View {
             Text("Use a photo or image of your floor plan, then place your lights on it.")
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             addMenu(label: Label("Choose Image", systemImage: "plus"), replace: false)
-                .buttonStyle(.borderedProminent).frame(minHeight: 44)
+                .prominentButton().frame(minHeight: 44)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).padding()
     }
