@@ -37,6 +37,7 @@ struct SceneArt: View {
     var tints: [Int] = []
     /// Posters are short and carry text, so their sun is smaller and higher.
     var poster = false
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let scenery = landscape.scenery, tints = tints, poster = poster
@@ -45,7 +46,7 @@ struct SceneArt: View {
             scenery.draw(in: &context, size: size, tints: tints, poster: poster)
         }
         .overlay {
-            if let grain { Image(decorative: grain, scale: 2).resizable(resizingMode: .tile).interpolation(.none) }
+            if let grain { Image(decorative: grain, scale: displayScale).resizable(resizingMode: .tile).interpolation(.none) }
         }
         .accessibilityHidden(true)
     }
@@ -339,7 +340,7 @@ extension Path {
     }
 }
 
-/// Film grain to tile over the artwork: half-point black and white specks, none
+/// Film grain to tile over the artwork: one-pixel black and white specks, none
 /// more than 10% opaque.
 private let grain: CGImage? = {
     let side = 512
