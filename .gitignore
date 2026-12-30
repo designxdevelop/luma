@@ -9,6 +9,8 @@ release-linux/
 .builder-cache/
 .demo-data/
 .local-data/
+# Crimson keeps local timelines, source media and renders here.
+/.crimson/
 .DS_Store
 .env
 .env.*
