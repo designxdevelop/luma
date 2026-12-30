@@ -7,11 +7,13 @@ on:
       - 'alexa-relay/**'
       - 'site/**'
       - '.github/workflows/relay-site.yml'
+      - '.github/device-ci.sh'
   pull_request:
     paths:
       - 'alexa-relay/**'
       - 'site/**'
       - '.github/workflows/relay-site.yml'
+      - '.github/device-ci.sh'
   workflow_dispatch:
 
 permissions:
@@ -26,20 +28,36 @@ jobs:
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
+      - name: Verify device check
+        id: device
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          github.repository == 'designxdevelop/luma' && github.run_attempt == 1 &&
+          vars.DXD_CI_RECEIPT != ''
+        continue-on-error: true
+        uses: designxdevelop/.github/device-ci@367c70b4af6f2fea24d01973d99716309c6673a3
+        with:
+          receipt: ${{ vars.DXD_CI_RECEIPT }}
+
       - uses: actions/checkout@v7
+        if: &hosted steps.device.outcome != 'success' || steps.device.outputs.verified != 'true'
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7
+        if: *hosted
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: site/package-lock.json
       - name: Alexa relay tests (no dependencies to install)
+        if: *hosted
         run: npm test
         working-directory: alexa-relay
       - name: Install locked site dependencies
+        if: *hosted
         run: npm ci
         working-directory: site
       - name: Build the site
+        if: *hosted
         run: npx astro build
         working-directory: site
